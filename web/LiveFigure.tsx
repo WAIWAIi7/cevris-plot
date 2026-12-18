@@ -31,7 +31,13 @@ export function liveSvg(
   after: any,
   meta: any = {},
 ) {
-  if (!source || !before || before.recipeId !== after.recipeId) return source;
+  if (
+    !source ||
+    !before ||
+    before === after ||
+    before.recipeId !== after.recipeId
+  )
+    return source;
   const a = before.params,
     b = after.params;
   const doc = new DOMParser().parseFromString(source, "image/svg+xml"),
@@ -190,6 +196,53 @@ export function liveSvg(
   root.setAttribute("height", "100%");
   return new XMLSerializer().serializeToString(root);
 }
+// R draws all Manhattan markers with one radius and two alternating colors.
+// Keep the SVG nodes mounted while dragging these controls, then replace the
+// preview with the exact R frame. No coordinates or exported files are edited.
+function markerStyle(svg: string, before: any, after: any, id: string) {
+  if (
+    !before ||
+    before === after ||
+    before.recipeId !== "manhattan" ||
+    after.recipeId !== "manhattan"
+  )
+    return "";
+  const a = before.params,
+    b = after.params;
+  const quick = ["alpha", "pointSize", "colorLow", "colorHigh"];
+  if (
+    Object.keys(b).some((k) => !quick.includes(k) && b[k] !== a[k]) ||
+    JSON.stringify(before.labels) !== JSON.stringify(after.labels)
+  )
+    return "";
+  const radius = Number(svg.match(/<circle [^>]*\br=['"]([\d.]+)['"]/)?.[1]);
+  if (
+    !radius ||
+    !a.pointSize ||
+    !Number.isFinite(b.alpha) ||
+    !Number.isFinite(b.pointSize)
+  )
+    return "";
+  const selector = "#" + id + " circle";
+  let rules =
+    selector +
+    "{r:" +
+    (radius * b.pointSize) / a.pointSize +
+    "px!important;fill-opacity:" +
+    b.alpha +
+    "!important}";
+  for (const k of ["colorLow", "colorHigh"]) {
+    if (a[k] === b[k]) continue;
+    if (
+      ![a[k], b[k]].every((color) => /^#[a-f0-9]{6}$/i.test(color)) ||
+      a.colorLow === a.colorHigh
+    )
+      return "";
+    rules +=
+      selector + '[style*="fill: ' + a[k] + '" i]{fill:' + b[k] + "!important}";
+  }
+  return rules;
+}
 export function LiveFigure({
   svg,
   before,
@@ -204,6 +257,7 @@ export function LiveFigure({
   zoom: number;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
+  const id = "plot-" + React.useId().replace(/[^a-z0-9_-]/gi, "");
   const [fitWidth, setFitWidth] = useState(400);
   useLayoutEffect(() => {
     const stage = sheet.current?.parentElement;
@@ -227,23 +281,28 @@ export function LiveFigure({
   }, [project.params.widthMm, project.params.heightMm]);
   const frame = useMemo(() => {
     const started = performance.now();
-    const markup = liveSvg(svg, before, project, metadata);
-    return { markup, ms: performance.now() - started };
-  }, [svg, before, project, metadata]);
+    const rules = markerStyle(svg, before, project, id);
+    const markup = rules ? svg : liveSvg(svg, before, project, metadata);
+    return { markup, rules, ms: performance.now() - started };
+  }, [svg, before, project, metadata, id]);
   return (
-    <div
-      className="live-figure"
-      ref={sheet}
-      role="img"
-      aria-label={project.labels.title || tx("科研图形预览")}
-      data-live-preview="true"
-      data-preview-mode={before === project ? "exact" : "live"}
-      data-feedback-ms={frame.ms.toFixed(2)}
-      style={{
-        width: `${fitWidth * zoom}px`,
-        aspectRatio: `${project.params.widthMm}/${project.params.heightMm}`,
-      }}
-      dangerouslySetInnerHTML={{ __html: frame.markup }}
-    />
+    <>
+      {frame.rules && <style>{frame.rules}</style>}
+      <div
+        id={id}
+        className="live-figure"
+        ref={sheet}
+        role="img"
+        aria-label={project.labels.title || tx("科研图形预览")}
+        data-live-preview="true"
+        data-preview-mode={before === project ? "exact" : "live"}
+        data-feedback-ms={frame.ms.toFixed(2)}
+        style={{
+          width: `${fitWidth * zoom}px`,
+          aspectRatio: `${project.params.widthMm}/${project.params.heightMm}`,
+        }}
+        dangerouslySetInnerHTML={{ __html: frame.markup }}
+      />
+    </>
   );
 }

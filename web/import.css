@@ -11,6 +11,111 @@
 .input-guide {
   min-width: 0;
 }
+.import-suggestions {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.import-suggestions h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+.import-suggestions textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+.import-suggestions select {
+  width: 100%;
+  min-width: 0;
+}
+.import-suggestions > .small-link {
+  justify-self: end;
+}
+.suggestion-list {
+  max-height: 310px;
+  overflow: auto;
+}
+.import-suggestions .recommend-row {
+  padding: 8px;
+  border: 1px solid transparent;
+  gap: 10px;
+  white-space: normal;
+}
+.import-suggestions .recommend-row[aria-pressed="true"] {
+  background: #e3eef6;
+  border-color: #7298b1;
+}
+.import-suggestions .recommend-row img {
+  width: clamp(60px, 23%, 108px);
+  height: 70px;
+  object-fit: contain;
+}
+.import-suggestions .recommend-row p {
+  line-height: 1.5;
+  margin-bottom: 0;
+}
+.import-suggestions .recommend-row > svg {
+  flex: none;
+}
+.import-mode {
+  margin-bottom: 14px;
+}
+.import-confirm {
+  grid-column: 1/-1;
+  min-height: 44px;
+}
+.import-mode button {
+  flex: 1;
+  min-height: 34px;
+}
+.paste-table {
+  display: grid;
+  gap: 10px;
+}
+.paste-table label {
+  line-height: 1.65;
+  color: #3c596d;
+  font-size: 13px;
+}
+.paste-table textarea {
+  min-height: 122px;
+  resize: vertical;
+  white-space: pre;
+  tab-size: 14;
+  font:
+    13px/1.65 Consolas,
+    monospace;
+}
+.import-sample {
+  grid-column: 1/-1;
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid #c4d6df;
+  border-radius: 6px;
+}
+.import-sample table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #f5fafc;
+}
+.import-sample th,
+.import-sample td {
+  padding: 5px 9px;
+  text-align: left;
+  color: #2c4b60;
+  white-space: pre;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.import-sample th {
+  background: #dce9f0;
+}
+.import-sample td {
+  border-top: 1px solid #dfeaf1;
+}
 .guide-heading {
   display: flex;
   justify-content: space-between;

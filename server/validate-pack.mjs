@@ -1,17 +1,12 @@
 import { PACK } from "../shared/recipes-v3.mjs";
+import { groupedRows, uniqueCombinations } from "./observation-keys.mjs";
 export function validatePack(p, rows, issues, warnings) {
   const { recipeId: id, mapping: m, params: s } = p;
   if (!PACK.some((r) => r.id === id)) return;
   const nums = (k) => rows.map((r) => Number(r[m[k]]));
   const values = (k) => rows.map((r) => String(r[m[k]]));
-  const unique = (...keys) =>
-    new Set(rows.map((r) => JSON.stringify(keys.map((k) => r[m[k]])))).size ===
-    rows.length;
-  const groups = m.group
-    ? [...new Set(values("group"))].map((g) =>
-        rows.filter((r) => String(r[m.group]) === g),
-      )
-    : [rows];
+  const unique = (...keys) => uniqueCombinations(p, rows, ...keys);
+  const groups = groupedRows(rows, m.group);
   if (
     ["ridgeline", "histogram_density"].includes(id) &&
     groups.some(
@@ -130,7 +125,7 @@ export function validatePack(p, rows, issues, warnings) {
       issues.push("网络图需3–40个节点，最多200条边");
     if (
       nums("value").some((v) => v <= 0) ||
-      rows.some((r) => r[m.source] === r[m.target]) ||
+      rows.some((r) => String(r[m.source]) === String(r[m.target])) ||
       new Set(edges).size !== rows.length
     )
       issues.push("当前网络图使用正权重、无自环且不重复的无向边");

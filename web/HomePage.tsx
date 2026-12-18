@@ -6,6 +6,7 @@ import {
   ChevronRight,
   SlidersHorizontal,
   LayoutGrid,
+  Upload,
   Search,
   X,
 } from "lucide-react";
@@ -22,6 +23,8 @@ export function HomePage({
   onChange,
   onOpen,
   onLibrary,
+  onImport,
+  data,
   locale,
   busy,
 }: any) {
@@ -92,9 +95,15 @@ export function HomePage({
               ? en
                 ? "Choose a specific chart by its preview and reference number. Selection order is display order."
                 : "按具体效果与编号选择，勾选顺序就是主页展示顺序。"
-              : en
-                ? "Your chosen charts, ready to edit."
-                : "你选定的图形，点击即可开始绘制。"}
+              : data.synthetic
+                ? en
+                  ? "Explore a sample or import your table."
+                  : "选择图表查看示例，或导入自己的数据。"
+                : (en ? "Using " : "当前数据 · ") +
+                  data.name +
+                  " · " +
+                  data.rows.length.toLocaleString() +
+                  (en ? " rows" : " 行")}
           </p>
         </div>
         <div className="home-actions">
@@ -119,9 +128,13 @@ export function HomePage({
                 <LayoutGrid size={17} />
                 {en ? "All charts" : "全部图表"}
               </button>
-              <button className="primary" onClick={begin}>
+              <button className="secondary" onClick={begin}>
                 <SlidersHorizontal size={17} />
                 {en ? "Choose recommendations" : "选择推荐图表"}
+              </button>
+              <button className="primary" disabled={!!busy} onClick={onImport}>
+                <Upload size={17} />
+                {en ? "Import data" : "导入数据"}
               </button>
             </>
           )}
@@ -256,7 +269,7 @@ export function HomePage({
                 }
               >
                 <img
-                  loading="lazy"
+                  loading={editing ? "lazy" : "eager"}
                   src={"/thumbnails/" + r.id + ".svg?v=6"}
                   alt={r.name}
                 />

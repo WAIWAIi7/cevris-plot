@@ -93,7 +93,7 @@ const roleNames: any = {
   sequence: "Sequence order",
 };
 export function localizeRecipe(r: any) {
-  if (locale !== "en") return r;
+  if (locale !== "en") return { ...r, searchText: englishNames[r.id] };
   const family = CHART_TYPES.find((c) => c.recipes.includes(r.id));
   return {
     ...r,

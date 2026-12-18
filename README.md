@@ -8,25 +8,36 @@
 
 ![Cevris Plot 推荐主页](docs/images/home.png)
 
-当前为 0.8.2 预览版，已验证平台为 Windows x64。已知限制和依赖告警见 [发布说明](RELEASE_NOTES.md)。
+当前为 0.9.0 预览版，已验证平台为 Windows x64。详见 [发布说明](RELEASE_NOTES.md)。
 
 [查看 0.8.x 安装修复验收](docs/RELEASE_CHECKS_080.md)
 
-智能体接入：DeepSeek Harness 可双击 `install-dsh-skill.cmd` 注册；豆包官方电脑版提供专用 [技能资源包](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.8.2/cevris-plot-doubao.zip)。[接入说明与验收边界](docs/AGENT_HOSTS.md)。
+DeepSeek Harness 可双击 `install-dsh-skill.cmd` 注册。豆包官方电脑版使用专用 [技能资源包](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/cevris-plot-doubao.zip)。详见 [接入说明与验收边界](docs/AGENT_HOSTS.md)。
 
 配色用法、完整名单和边界见 [PALETTES.md](PALETTES.md)。
 
 ## 运行
 
-**[Windows 一键安装器](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.8.2/install-cevris-plot.cmd)** · [发布 ZIP](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.8.2/cevris-plot.zip) · [发布页](https://github.com/WAIWAIi7/cevris-plot/releases/tag/v0.8.2)
+**[Windows 一键安装器](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/install-cevris-plot.cmd)** · [发布 ZIP](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/cevris-plot.zip) · [发布页](https://github.com/WAIWAIi7/cevris-plot/releases/tag/v0.9.0)
 
 双击安装器可选择任意可写目录；或下载 ZIP，解压到目标磁盘，双击“首次安装.cmd”。发布包自带编译网页。安装后双击“启动科研绘图.cmd”或 start.cmd，即可打开本地网页。首次准备依赖需要联网，之后手动绘图、编辑和导出可以离线使用。
 
-**0.8.2 改为文件部署**：官方 R 安装文件只解包、不执行，不依赖注册表或开始菜单权限；优先使用 Node/OpenSSL 下载，支持预置文件、已有 Node/R、安装日志和失败后重试。固定 2 GB 门槛已取消，改为根据缺少组件提示空间预算。开始菜单入口是可选项，默认无需创建。
+**升级请使用新目录。** 旧版和新版可以同时运行。启动器会选择可用端口，请使用它打开的网址。旧项目可从原版导出 `.figure.json` 或 `.composition.json`，再在新版中打开。
+
+R 采用文件解包部署，无需注册表或开始菜单权限。安装器会按缺少的组件估算空间。GitHub 直连下载失败时，Node 下载器会尝试官方资产 API，并校验固定的 SHA-256 摘要。
 
 受限环境、无窗口安装、离线准备、指定目录和磁盘占用说明见 [安装与修复指南](docs/INSTALLATION.md)。DSH 注册与豆包本地宿主接入见 [智能体宿主指南](docs/AGENT_HOSTS.md)。具体客户端需要具备本地文件和进程工具；不声称普通聊天网页可以直接安装本机软件。
 
 网页采用“本机服务 + 浏览器”，数据在本地 .data，草稿保存在当前浏览器。网址本身不能启动服务；遇到拒绝连接请运行启动文件，并查看 .data/launcher.log、.data/server-error.log。安装日志为 .data/install.log。默认只手动启动；需要登录自启动时再使用相应脚本。移动应用或换电脑时，外部运行库路径和自启动入口需要重新指定；项目迁移使用 .figure.json / .composition.json 或复现包。
+
+## 从表格开始画图
+
+1. 在主页选择 **导入数据**。上传 Excel 或文本表格，或从 Excel、WPS 复制包含表头的单元格，选择 **粘贴表格 → 预览表格**。
+2. 填写实验背景后点 **更新建议**。本机规则会根据列名、数据类型和部分实验关键词推荐图表。也可以在下拉列表中按编号选择任意模板。
+3. 确认分组、测量值等字段后选择 **调整图形**。在图表库更换模板时默认沿用当前数据。相同结构的图可保留手选列，跨类型换图会让你重新核对。按 `Ctrl+Z` 可撤销换图。
+4. 导出图片、R 源码或可编辑项目。要重新查看示例，可在图表库选择 **使用示例数据**。本次页面未刷新时，可在 **我的项目** 中恢复上一个工作区。
+
+![粘贴数据并选择推荐图表](docs/images/import.png)
 
 ## 已实现
 
@@ -82,7 +93,7 @@ SVG 采用可编辑文本，查看电脑需有相应字体；PDF 由 Cairo 生�
 
 ## 后续范围
 
-当前版本为 0.8.2，尚未实现数百图形、任意位置自由拖拽拼版、网页内模型对话、完整统计分析流水线或跨平台安装。后续按“配方 + 输入契约 + 示例 + 专用控件 + 导出验证”扩展。优先扩展 R 包；仅在 R 方案不能满足需求时增加其他引擎。
+后续优先扩展 R 配方、专用控件和导出验证。暂未提供自由拖拽拼版、网页内模型对话、完整统计分析流水线和跨平台一键安装。
 
 ## GitHub 源码发布
 
@@ -90,7 +101,7 @@ SVG 采用可编辑文本，查看电脑需有相应字体；PDF 由 Cairo 生�
 
 开发与验证步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)。`package.json` 的 `private` 仅防止误发布到 npm，不限制在 GitHub 开源。新电脑首次安装仍需联网，尚未验收 macOS/Linux 安装。
 
-当前依赖扫描仍有8条中等级别的间接依赖告警，未检出高危或严重级别；可作为开发版公开源码，不能宣称依赖审计完全通过。具体影响范围和已修复项见 [SECURITY.md](SECURITY.md)。
+2026-12-18 对本版锁文件执行 `npm audit` 和 `npm audit --omit=dev`，均未检出已知依赖告警。审计范围及历史记录见 [SECURITY.md](SECURITY.md)。
 
 ## 开发参考
 

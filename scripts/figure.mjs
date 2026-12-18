@@ -5,7 +5,13 @@ import { CATALOG, PARAMS } from "../shared/catalog.mjs";
 import { PALETTES, applyPalette } from "../shared/palettes.mjs";
 import { exportR } from "../server/r-export.mjs";
 import { exampleProject } from "../shared/examples.mjs";
-import { isCompatibleApp } from "../shared/identity.mjs";
+import { inferSignificanceKind } from "../shared/significance.mjs";
+import {
+  selectService,
+  localUrl,
+  waitForService,
+  rememberPort,
+} from "./local-service.mjs";
 import {
   parseProject,
   validateData,
@@ -49,6 +55,11 @@ async function createFromSpec(specPath) {
   const imported = await table(input, spec.sheet),
     data = imported.data;
   data.synthetic = spec.synthetic === true;
+  const mapping =
+    spec.mapping || suggestMapping(spec.recipeId, data, imported.profile);
+  const params = exampleProject(spec.recipeId).params;
+  if (spec.recipeId === "volcano")
+    params.pKind = inferSignificanceKind(mapping.p) ?? params.pKind;
   const p = reconcileColors(
     parseProject({
       schemaVersion: 1,
@@ -59,8 +70,8 @@ async function createFromSpec(specPath) {
       context: spec.context || "",
       data,
       originalData: structuredClone(data),
-      mapping: spec.mapping || suggestMapping(spec.recipeId, data),
-      params: { ...exampleProject(spec.recipeId).params, ...spec.params },
+      mapping,
+      params: { ...params, ...spec.params },
       labels: {
         title: spec.name || path.parse(input).name,
         x: "",
@@ -111,7 +122,11 @@ try {
       rows: r.data.rows.length,
       profile: r.profile,
       preview: r.data.rows.slice(0, 8),
-      recommendations: recommendations(r.data, options.context || ""),
+      recommendations: recommendations(
+        r.data,
+        options.context || "",
+        r.profile,
+      ),
     });
   } else if (command === "example") {
     const p = exampleProject(required("recipe"));
@@ -183,42 +198,32 @@ try {
     const project = parseProject(await readJSON(required("project")));
     const check = validateData(project);
     if (!check.ok) throw new Error(check.issues.join("；"));
-    const base = "http://127.0.0.1:" + (process.env.FIGURE_PORT || 47831);
-    let session;
-    try {
-      session = await (
-        await fetch(base + "/api/session", {
-          signal: AbortSignal.timeout(2000),
-        })
-      ).json();
-    } catch {
+    const { port, running } = await selectService();
+    const base = localUrl(port);
+    if (!running) {
       const server = spawn(process.execPath, ["server/index.mjs"], {
         cwd: ROOT,
         detached: true,
         windowsHide: true,
         stdio: "ignore",
-        env: process.env,
+        env: {
+          ...process.env,
+          FIGURE_PORT: String(port),
+          ...(process.env.FIGURE_DATA_DIR
+            ? { FIGURE_DATA_DIR: path.resolve(process.env.FIGURE_DATA_DIR) }
+            : {}),
+        },
       });
       server.unref();
-      for (let i = 0; i < 40; i++) {
-        await new Promise((r) => setTimeout(r, 500));
-        try {
-          session = await (
-            await fetch(base + "/api/session", {
-              signal: AbortSignal.timeout(1000),
-            })
-          ).json();
-          break;
-        } catch {}
-      }
     }
-    if (!isCompatibleApp(session?.app))
-      throw new Error("本地绘图服务未就绪；请运行启动器并检查端口。");
+    const session = await waitForService(port);
+    await rememberPort(port);
     // Publish a new local copy so an agent handoff cannot overwrite manual edits.
     project.id = null;
     project.revision = 0;
     const response = await fetch(base + "/api/projects", {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: "Bearer " + session.token,
         "Content-Type": "application/json",
@@ -226,7 +231,8 @@ try {
       body: JSON.stringify(project),
     });
     const saved = await response.json();
-    if (!response.ok) throw new Error(saved.error);
+    if (!response.ok || !/^[a-f0-9-]{36}$/.test(saved.id))
+      throw new Error(saved.error || "Invalid local project response.");
     const url = base + "/?project=" + saved.id + "#editor";
     if (options.browser !== "false" && process.platform === "win32") {
       const browser = spawn(

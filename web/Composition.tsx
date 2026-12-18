@@ -16,6 +16,22 @@ import { api, download } from "./api";
 import { addPanel, syncPanelSettings } from "../shared/composition.mjs";
 import { chartNumber } from "../shared/home.mjs";
 
+// Keep project snapshots intact for saving, but never send duplicate tables
+// or embedded source files when only an image is needed.
+function drawingComposition(value: any) {
+  return {
+    ...value,
+    panels: value.panels.map(({ id, project }: any) => ({
+      id,
+      project: {
+        ...project,
+        originalData: undefined,
+        data: { ...project.data, source: undefined },
+      },
+    })),
+  };
+}
+
 export function Composition({
   value,
   onChange,
@@ -123,7 +139,12 @@ export function Composition({
       setBusy("");
     }
   }
-  const serialized = JSON.stringify(value);
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
   useEffect(() => {
     const id = ++requestId.current;
     if (!value.panels.length) {
@@ -133,10 +154,12 @@ export function Composition({
     }
     setUpdating(true);
     const timer = setTimeout(() => {
-      api("/api/composition/render", { composition: value, format: "svg" })
-        .then((r) => {
+      api("/api/composition/preview", {
+        composition: drawingComposition(value),
+      })
+        .then((svg) => {
           if (id === requestId.current) {
-            setUrl(r.url);
+            setUrl(URL.createObjectURL(svg));
             setError("");
           }
         })
@@ -151,7 +174,7 @@ export function Composition({
       clearTimeout(timer);
       requestId.current++;
     };
-  }, [serialized]);
+  }, [value]);
   function layout(key: string, next: any) {
     commit({ ...value, layout: { ...value.layout, [key]: next } });
   }
@@ -547,7 +570,7 @@ export function Composition({
               onClick={() =>
                 task(en ? "Exporting" : "正在导出组图", async () => {
                   const r = await api("/api/composition/render", {
-                    composition: current.current,
+                    composition: drawingComposition(current.current),
                     format,
                   });
                   download(await api(r.url), value.name + "." + format);

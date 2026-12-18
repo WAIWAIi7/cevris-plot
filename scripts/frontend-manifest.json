@@ -1,8 +1,8 @@
 {
-  "version": "0.8.2",
+  "version": "0.9.0",
   "file": "cevris-plot-frontend.zip",
-  "sha256": "0ac914b9532f6af3094260aded676d672a5fd697567c30af46e43e22dd716858",
+  "sha256": "2727e6f34caffaadc39e1ffa76db99b3c935a49c71b28462ef38869354247d23",
   "urls": [
-    "https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.8.2/cevris-plot-frontend.zip"
+    "https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/cevris-plot-frontend.zip"
   ]
 }

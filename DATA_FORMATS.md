@@ -1,5 +1,13 @@
 # 数据上传 / Data import
 
+在主页可直接粘贴带表头的 Excel 或 WPS 表格，也可以粘贴 CSV。请选择连续的矩形区域。核对预览中的列名和前 3 行，再确认字段。只复制需要的单元格，复现包会保留导入的原文。
+
+Paste a contiguous range with headers from Excel or WPS, or paste CSV. Review the first three rows and column names. Reproduction bundles retain the imported text.
+
+火山图优先匹配校正后的显著性列（如 `padj`、`FDR`），曼哈顿图优先原始 P 值。请核对列名、统计含义和显著性类型。无法识别的列需手动选择，切勿直接填入已经做过负对数转换的数值。
+
+Volcano plots prefer adjusted columns such as `padj` and `FDR`. Manhattan plots prefer raw P values. Verify the chosen column and type. Manually map ambiguous names and use probabilities in (0, 1] before any negative log transformation.
+
 在图表库选择图形，点击“导入数据”。窗口会显示该图真实使用的示例列、数据行和必需字段。可先下载示例 CSV，在本地表格软件中替换数据再上传。列名不必与示例相同，导入后可选择对应关系；应用不会自动翻译用户的标签。
 
 Choose a chart, then **Import data** to see its required fields and actual example rows. Download the example CSV or prepare your own table. Column names may differ: map their meanings after import. User labels are preserved.

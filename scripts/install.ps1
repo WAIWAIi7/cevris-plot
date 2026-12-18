@@ -41,12 +41,27 @@ try {
     if (!$Rscript -and $config -and $config.rscript) { $Rscript = if ([IO.Path]::IsPathRooted($config.rscript)) { $config.rscript } else { Join-Path $appRoot $config.rscript } }
     if (!$RLibrary -and $config -and $config.rLibrary) { $RLibrary = $config.rLibrary }
     $nodeExe = $null
-    $candidate = if ($env:FIGURE_NODE) { $env:FIGURE_NODE } elseif ($config -and $config.node) { $config.node } else { Get-DownloadNode }
-    if ($candidate -and ![IO.Path]::IsPathRooted($candidate)) { $candidate = Join-Path $appRoot $candidate }
     $privateNode = Join-Path $runtimeRoot 'node/node.exe'
-    if ($candidate -and (!$NodeArchive -or [IO.Path]::GetFullPath($candidate) -eq [IO.Path]::GetFullPath($privateNode))) {
-        if (Test-InstallNode $candidate) { $nodeExe = [IO.Path]::GetFullPath($candidate) }
-        else { Write-Install 'Existing Node is incomplete or incompatible; selecting a private Node with npm. It remains available for downloading.' }
+    # An agent may inject a bare FIGURE_NODE on every invocation. It can still
+    # download archives, but must not displace an already installed Node + npm.
+    $candidates = @($privateNode)
+    if (!$NodeArchive) {
+        $candidates = @($env:FIGURE_NODE, $config.node, $privateNode)
+        $onPath = Get-Command node.exe -ErrorAction SilentlyContinue
+        if ($onPath) { $candidates += $onPath.Source }
+    }
+    $checked = @{}
+    foreach ($candidate in $candidates) {
+        if (!$candidate) { continue }
+        if (![IO.Path]::IsPathRooted($candidate)) { $candidate = Join-Path $appRoot $candidate }
+        $candidate = [IO.Path]::GetFullPath($candidate)
+        if ($checked.ContainsKey($candidate)) { continue }
+        $checked[$candidate] = $true
+        if (Test-InstallNode $candidate) {
+            $nodeExe = $candidate
+            Write-Install ('Reusing Node with npm: ' + $nodeExe)
+            break
+        }
     }
     # Estimate only missing components. An estimate is guidance, never a blanket 2 GB gate.
     $estimate = 100MB
@@ -98,7 +113,7 @@ try {
     }
     $prebuilt = @('app.js','app.css','index.html') | Where-Object { !(Test-Path -LiteralPath (Join-Path $appRoot ('build/' + $_))) }
     $needsBuild = $Rebuild -or $prebuilt.Count -gt 0
-    $lockHash = (Get-FileHash -LiteralPath (Join-Path $appRoot 'package-lock.json') -Algorithm SHA256).Hash
+    $lockHash = Get-CevrisFileSHA256 (Join-Path $appRoot 'package-lock.json')
     $stampPath = Join-Path $runtimeRoot 'dependencies.json'
     $stamp = if (Test-Path -LiteralPath $stampPath) { Get-Content -LiteralPath $stampPath -Raw | ConvertFrom-Json } else { $null }
     $depsOK = (Invoke-InstallTool $nodeExe @((Join-Path $PSScriptRoot 'check-dependencies.mjs')) 30) -eq 0

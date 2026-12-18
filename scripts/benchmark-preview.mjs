@@ -1,8 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import {exampleProject} from "../shared/examples.mjs";
-const base="http://127.0.0.1:"+(process.env.FIGURE_PORT||47831);
-const {token}=await(await fetch(base+"/api/session")).json();
+import {selectService, readSession, localUrl} from "./local-service.mjs";
+const {port,running}=await selectService();
+if(!running) throw new Error("Start this Cevris Plot installation before benchmarking.");
+const base=localUrl(port);
+const {token}=await readSession(port);
 const nonce=Date.now(),samples=[];
 for(const id of ["violin","beeswarm","volcano","heatmap","sankey"]){
  for(let i=0;i<4;i++){

@@ -1,31 +1,29 @@
 import { variantIds } from "../shared/recipes-v6.mjs";
+import { groupedRows, uniqueCombinations } from "./observation-keys.mjs";
 export function validateVariants(p, rows, issues, warnings) {
   if (!variantIds.has(p.recipeId)) return;
   const id = p.recipeId,
     m = p.mapping,
     vals = (k) => rows.map((r) => r[m[k]]),
-    unique = (k) => new Set(vals(k)).size;
+    unique = (k) => new Set(vals(k).map(String)).size;
   if (["binary_heatmap", "circular_heatmap"].includes(id)) {
-    const pairs = new Set(
-      rows.map((r) => JSON.stringify([r[m.row], r[m.column]])),
-    );
-    if (pairs.size !== rows.length)
+    if (!uniqueCombinations(p, rows, "row", "column"))
       issues.push("Duplicate matrix cells must be resolved before plotting.");
-    if (pairs.size !== unique("row") * unique("column"))
+    if (rows.length !== unique("row") * unique("column"))
       issues.push("Supply a complete matrix; missing cells are not zero.");
     if (
       id === "binary_heatmap" &&
       vals("value").some((v) => ![0, 1].includes(Number(v)))
     )
       issues.push("Binary heatmap accepts only explicit 0 or 1 values.");
-    if (id === "circular_heatmap" && p.params.normalization === "row_z")
-      for (const row of new Set(vals("row")))
-        if (
-          new Set(
-            rows.filter((r) => r[m.row] === row).map((r) => Number(r[m.value])),
-          ).size < 2
-        )
-          issues.push("Row standardization requires variation in every row.");
+    if (
+      id === "circular_heatmap" &&
+      p.params.normalization === "row_z" &&
+      groupedRows(rows, m.row).some(
+        (group) => new Set(group.map((r) => Number(r[m.value]))).size < 2,
+      )
+    )
+      issues.push("Row standardization requires variation in every row.");
   }
   if (id === "correlation_bubble") {
     if (rows.length < 3 || !Array.isArray(m.columns) || m.columns.length < 2)
@@ -46,11 +44,7 @@ export function validateVariants(p, rows, issues, warnings) {
     issues.push("Supply one observed/reference pair per group.");
   if (
     id === "grouped_stacked_bar" &&
-    new Set(
-      rows.map((r) =>
-        JSON.stringify([r[m.group], r[m.series], r[m.component]]),
-      ),
-    ).size !== rows.length
+    !uniqueCombinations(p, rows, "group", "series", "component")
   )
     issues.push("Supply one summary per group, series and component.");
   if (
@@ -61,8 +55,12 @@ export function validateVariants(p, rows, issues, warnings) {
     if (!["bar_line", "grouped_stacked_bar"].includes(id)) {
       const cells = new Map();
       for (const r of rows) {
-        const key = JSON.stringify([r[m.group], r[m.series] ?? ""]);
-        cells.set(key, [...(cells.get(key) || []), Number(r[m.value])]);
+        const key = JSON.stringify([
+          String(r[m.group]),
+          String(r[m.series] ?? ""),
+        ]);
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(Number(r[m.value]));
       }
       if (
         id === "grouped_violin" &&

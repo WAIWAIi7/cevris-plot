@@ -77,6 +77,10 @@ export function inputGuide(id) {
         "输入 P 值应大于0且不超过1；不要输入 -log10(P)。本工具不从原始计数执行差异分析。",
         "P values must be in (0, 1], not -log10(P). Raw counts are not analyzed for differential expression here.",
       ),
+      both(
+        "若同时有原始和校正后 P 值，优先匹配 padj、FDR 等校正列。请核对显著性列与类型。",
+        "If both are present, adjusted columns such as padj and FDR take priority. Confirm the selected column and P value type.",
+      ),
     );
   } else if (id === "kaplan_meier") {
     row = both(

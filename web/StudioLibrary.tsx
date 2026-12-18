@@ -1,9 +1,11 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { DATA_SHAPES } from "../shared/library.mjs";
 import { chartNumber } from "../shared/home.mjs";
 import {
   Search,
   X,
   Star,
+  Database,
   ArrowUpRight,
   Download,
   LayoutGrid,
@@ -52,6 +54,10 @@ export function StudioLibrary({
   setFamily,
   scope,
   setScope,
+  shape,
+  setShape,
+  data,
+  useMyData,
   favorites,
   setFavorites,
   clearFilters,
@@ -60,13 +66,30 @@ export function StudioLibrary({
   busy,
 }: any) {
   const locale = currentLocale();
+  const [demo, setDemo] = useState(false);
+  const keepData = !data.synthetic && !demo;
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [query, family, scope, shape]);
   const heading = (c: any) => (locale === "en" ? c.en : c.zh);
-  const groups = CHART_TYPES.map((c) => ({
-    ...c,
-    items: c.recipes
-      .map((id) => visibleRecipes.find((r: any) => r.id === id))
-      .filter(Boolean),
-  })).filter((c) => c.items.length);
+  const found = new Map(
+    visibleRecipes.map((recipe: any) => [recipe.id, recipe]),
+  );
+  const groups = (
+    scope === "recent"
+      ? [
+          {
+            id: "recent",
+            zh: "最近使用",
+            en: "Recently used",
+            items: visibleRecipes,
+          },
+        ]
+      : CHART_TYPES.map((c) => ({
+          ...c,
+          items: c.recipes.map((id) => found.get(id)).filter(Boolean),
+        }))
+  ).filter((c) => c.items.length);
   return (
     <main id="main-content" tabIndex={-1} className="atlas-layout">
       <aside className="atlas-sidebar" aria-label={tx("图表分类")}>
@@ -113,9 +136,23 @@ export function StudioLibrary({
             <Search size={18} />
             <input
               id="library-search"
+              aria-keyshortcuts="/"
               aria-label={tx("搜索图表")}
-              placeholder={tx("搜索图形，如柱状图、heatmap…")}
+              placeholder={tx("搜索编号或图名，如 054、云雨图…")}
               value={query}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  if (query) setQuery("");
+                  else e.currentTarget.blur();
+                }
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  !busy &&
+                  visibleRecipes.length === 1
+                )
+                  (keepData ? useMyData : useExample)(visibleRecipes[0].id);
+              }}
               onChange={(e) => setQuery(e.target.value)}
             />
             {query ? (
@@ -126,6 +163,18 @@ export function StudioLibrary({
               <kbd>/</kbd>
             )}
           </div>
+          <select
+            className="atlas-shape"
+            value={shape}
+            onChange={(e) => setShape(e.target.value)}
+            aria-label={tx("数据形式")}
+          >
+            {Object.entries(DATA_SHAPES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {tx(label)}
+              </option>
+            ))}
+          </select>
           <div
             className="atlas-scopes"
             role="group"
@@ -150,6 +199,35 @@ export function StudioLibrary({
             {visibleRecipes.length} {tx("种图形")}
           </span>
         </div>
+        {!data.synthetic && (
+          <div className="atlas-dataset">
+            <Database size={17} />
+            <strong title={data.name}>{data.name}</strong>
+            <span>
+              {data.rows.length.toLocaleString()} {tx("行数据")}
+            </span>
+            <div
+              className="atlas-scopes"
+              role="group"
+              aria-label={tx("数据来源")}
+            >
+              <button
+                aria-pressed={!demo}
+                className={!demo ? "active" : ""}
+                onClick={() => setDemo(false)}
+              >
+                {tx("沿用当前数据")}
+              </button>
+              <button
+                aria-pressed={demo}
+                className={demo ? "active" : ""}
+                onClick={() => setDemo(true)}
+              >
+                {tx("使用示例数据")}
+              </button>
+            </div>
+          </div>
+        )}
         {groups.map((c) => (
           <section
             className="atlas-group"
@@ -167,7 +245,7 @@ export function StudioLibrary({
                   <button
                     className="atlas-open"
                     disabled={!!busy}
-                    onClick={() => useExample(r.id)}
+                    onClick={() => (keepData ? useMyData : useExample)(r.id)}
                     aria-label={tx("绘制") + " " + r.name}
                   >
                     <div className="atlas-thumbnail">
@@ -178,7 +256,7 @@ export function StudioLibrary({
                         alt={r.name}
                       />
                       <span className="atlas-open-hint">
-                        {tx("开始绘制")}
+                        {keepData ? tx("沿用当前数据") : tx("开始绘制")}
                         <ArrowUpRight size={15} />
                       </span>
                     </div>

@@ -1,15 +1,6 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
 import { parseProject, validateData, reconcileColors } from "./model.mjs";
-import {
-  DATA,
-  hash,
-  runR,
-  RENDERER_SOURCE,
-  writeJSON,
-  readJSON,
-} from "./runtime.mjs";
+import { drawingInput, renderArtifact } from "./runtime.mjs";
 import { COMPOSITION_LAYOUT } from "../shared/composition.mjs";
 const schema = z.object({
   kind: z.literal("figure-composition"),
@@ -33,7 +24,7 @@ const schema = z.object({
     .min(1)
     .max(12),
 });
-export function parseComposition(raw) {
+export function parseComposition(raw, { snapshot = true } = {}) {
   const c = schema.parse({
     ...raw,
     layout: { ...COMPOSITION_LAYOUT, ...raw?.layout },
@@ -41,7 +32,7 @@ export function parseComposition(raw) {
   if (new Set(c.panels.map((p) => p.id)).size !== c.panels.length)
     throw new Error("Duplicate panel identifiers / 子图编号重复");
   c.panels = c.panels.map((panel, i) => {
-    const project = reconcileColors(parseProject(panel.project)),
+    const project = reconcileColors(parseProject(panel.project, { snapshot })),
       check = validateData(project);
     if (!check.ok)
       throw new Error(
@@ -63,9 +54,8 @@ export function parseComposition(raw) {
     );
   return c;
 }
-const inFlight = new Map();
-export async function renderComposition(raw, format = "svg") {
-  const composition = parseComposition(raw);
+export async function renderComposition(raw, format = "svg", { preview = false } = {}) {
+  const composition = parseComposition(raw, { snapshot: false });
   if (!["svg", "pdf", "png", "tiff"].includes(format))
     throw new Error("Unsupported composition format");
   const l = composition.layout;
@@ -76,22 +66,11 @@ export async function renderComposition(raw, format = "svg") {
     throw new Error(
       "Raster export exceeds 60 megapixels; reduce size or DPI / 位图超过6000万像素，请减小尺寸或分辨率",
     );
-  const key = hash({ composition, format, renderer: hash(RENDERER_SOURCE) }),
-    file = path.join(DATA, "renders", key + "." + format);
-  if (!inFlight.has(key))
-    inFlight.set(
-      key,
-      (async () => {
-        await fs.mkdir(path.dirname(file), { recursive: true });
-        try {
-          const metadata = await readJSON(file + ".json");
-          await fs.access(file);
-          return { key, file, format, metadata };
-        } catch {}
-        await writeJSON(file + ".input.json", composition);
-        await runR([file + ".input.json", file, format]);
-        return { key, file, format, metadata: await readJSON(file + ".json") };
-      })().finally(() => inFlight.delete(key)),
-    );
-  return inFlight.get(key);
+  return renderArtifact({
+    kind: composition.kind,
+    layout: l,
+    panels: composition.panels.map(({ id, project }) => ({
+      id, project: drawingInput(project),
+    })),
+  }, format, preview);
 }

@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { zipSync, strToU8 } from "fflate";
 import { CATALOG, PARAMS } from "../shared/catalog.mjs";
 import { PRODUCT } from "../shared/identity.mjs";
+import { instance } from "../scripts/local-service.mjs";
 import { exampleProject } from "../shared/examples.mjs";
 import { inputGuide } from "../shared/input-guide.mjs";
 import {
@@ -124,7 +125,7 @@ const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, "http://127.0.0.1:" + port),
       route = u.pathname;
     if (route === "/api/session" && req.method === "GET")
-      return json(res, { app: PRODUCT.slug, name: PRODUCT.name, token });
+      return json(res, { app: PRODUCT.slug, name: PRODUCT.name, version:PRODUCT.version, instance, token });
     const publicFile =
       route.startsWith("/api/files/") || route.startsWith("/thumbnails/");
     if (
@@ -149,6 +150,8 @@ const server = http.createServer(async (req, res) => {
     if (route.startsWith("/api/examples/")) {
       const id = route.split("/")[3],
         p = exampleProject(id);
+      if (u.searchParams.get("params") === "1")
+        return json(res, p.params);
       if (u.searchParams.get("download") === "csv") {
         res.writeHead(200, {
           "Content-Type": "text/csv; charset=utf-8",
@@ -160,20 +163,28 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, p);
     }
-    if (route === "/api/import" && req.method === "POST")
-      return json(res, await importFile(await body(req)));
+    if (route === "/api/import" && req.method === "POST") {
+      const input = await body(req);
+      const result = await importFile(input);
+      if (input.suggest === true && result.data) {
+        const context = typeof input.context === "string" ? input.context.slice(0, 5000) : "";
+        result.suggestions = recommendations(result.data, context, result.profile).results;
+      }
+      return json(res, result);
+    }
     if (route === "/api/inspect" && req.method === "POST") {
-      const raw = await body(req),
-        p = parseProject(raw);
+      const compact = u.searchParams.get("compact") === "1",
+        p = parseProject(await body(req), { snapshot: !compact }),
+        columns = profile(p.data);
       return json(res, {
-        project: p,
-        profile: profile(p.data),
+        project: compact ? undefined : p,
+        profile: columns,
         check: validateData(p),
-        mapping: suggestMapping(p.recipeId, p.data),
+        mapping: suggestMapping(p.recipeId, p.data, columns),
       });
     }
     if (route === "/api/recommend" && req.method === "POST") {
-      const p = parseProject(await body(req));
+      const p = parseProject(await body(req), { snapshot: false });
       return json(res, recommendations(p.data, p.context));
     }
     if (route === "/api/transform" && req.method === "POST") {
@@ -182,9 +193,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === "/api/preview" && req.method === "POST") {
       const b = await body(req),
-        result = await renderProject(b.project, "svg");
+        result = await renderProject(b.project, "svg", { preview: true });
       return json(res, {
-        svg: await fs.readFile(result.file, "utf8"),
+        svg: result.svg,
         metadata: result.metadata,
         check: result.check,
       });
@@ -201,6 +212,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === "/api/composition/validate" && req.method === "POST")
       return json(res, parseComposition(await body(req)));
+    if (route === "/api/composition/preview" && req.method === "POST") {
+      const { composition } = await body(req);
+      const { svg } = await renderComposition(composition, "svg", { preview: true });
+      res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" });
+      return res.end(svg);
+    }
     if (route === "/api/composition/render" && req.method === "POST") {
       const b = await body(req),
         result = await renderComposition(b.composition, b.format || "svg");
@@ -211,7 +228,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === "/api/render" && req.method === "POST") {
       const b = await body(req),
-        p = reconcileColors(parseProject(b.project)),
+        p = reconcileColors(parseProject(b.project, { snapshot: false })),
         check = validateData(p);
       if (!check.ok)
         return json(res, { error: check.issues.join("；"), check }, 422);
@@ -220,7 +237,7 @@ const server = http.createServer(async (req, res) => {
       const format = b.format || "svg";
       if (!["svg", "png", "pdf", "tiff"].includes(format))
         throw new Error("不支持的格式");
-      return json(res, enqueue(p, format), 202);
+      return json(res, enqueue(p, format, check), 202);
     }
     if (route.startsWith("/api/jobs/")) {
       const job = getJob(route.split("/")[3]);

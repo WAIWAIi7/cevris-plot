@@ -1,15 +1,12 @@
 import { axisCapabilities, zeroBaseline } from "../shared/extensions.mjs";
+import { groupedRows, uniqueCombinations } from "./observation-keys.mjs";
 export function validateExtensions(p, rows, issues, warnings) {
   const id = p.recipeId,
     m = p.mapping,
     s = p.params;
   const nums = (k) => rows.map((r) => Number(r[m[k]]));
-  const subset = () =>
-    m.group
-      ? [...new Set(rows.map((r) => String(r[m.group])))].map((g) =>
-          rows.filter((r) => String(r[m.group]) === g),
-        )
-      : [rows];
+  let groups;
+  const subset = () => (groups ??= groupedRows(rows, m.group));
   for (const axis of axisCapabilities(id)) {
     const lo = s[axis + "Min"],
       hi = s[axis + "Max"];
@@ -112,10 +109,7 @@ export function validateExtensions(p, rows, issues, warnings) {
   if (id === "dot_matrix") {
     if (nums("size").some((n) => n < 0 || n > 1))
       issues.push("表达比例必须在0到1之间，百分数请先除以100");
-    if (
-      new Set(rows.map((r) => JSON.stringify([r[m.row], r[m.column]]))).size !==
-      rows.length
-    )
+    if (!uniqueCombinations(p, rows, "row", "column"))
       issues.push("同一基因与细胞群只能有一条汇总记录");
   }
 }

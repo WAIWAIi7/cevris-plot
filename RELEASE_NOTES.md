@@ -1,3 +1,12 @@
+# Cevris Plot 0.9.0 — Start from a table
+
+- Import or paste a table on the home page. Preview actual rows, add study context and choose from offline suggestions or all 105 templates.
+- Keep measurements when switching charts, retain compatible field selections, undo changes and recover the previous imported workspace during the current page session.
+- Fix automatic mappings on 16 template round trips, formula results in Excel and duplicate numeric coordinates. Volcano plots prefer adjusted P values. Manhattan plots prefer raw P values.
+- Keep single and composite previews in bounded memory. Remove temporary R inputs after rendering, verify cached exports before reuse and preserve attachments for reproduction bundles. Existing files remain in place.
+- Recover pinned GitHub downloads through the official asset API. Reuse complete local Node installations when an agent supplies a bare executable. The launcher checks version and installation identity before reusing a server.
+- Windows x64 preview. Use a separate installation folder and migrate saved projects explicitly. Doubao client import and store approval remain unverified.
+
 # Cevris Plot 0.8.2 — bootstrap environment forwarding
 
 - The standalone CMD/PowerShell entrypoints now forward FIGURE_RSCRIPT and FIGURE_R_LIBS when explicit R parameters are omitted. Explicit parameters continue to take precedence.

@@ -2,13 +2,16 @@ import ExcelJS from "exceljs";
 import { parse } from "csv-parse/sync";
 import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
-import { tableSchema, profile } from "./model.mjs";
+import { tableSchema, profile, numeric } from "./model.mjs";
 import { DATA_FILE, fileProblem } from "../shared/file-contract.mjs";
 export function csv(table) {
   const safe = (v) => {
     let s = String(v ?? "");
-    if (typeof v === "string" && (/^[=+@\t\r]/.test(s) ||
-      (/^-/.test(s) && !Number.isFinite(Number(s))))) s = "'" + s;
+    if (
+      typeof v === "string" &&
+      (/^[=@\t\r]/.test(s) || (/^[+-]/.test(s) && !numeric(s)))
+    )
+      s = "'" + s;
     return '"' + s.replaceAll('"', '""') + '"';
   };
   return (
@@ -35,6 +38,8 @@ function normalize(rows) {
     throw new Error("列名最多100个字符，请缩短表头");
   if (new Set(columns).size !== columns.length)
     throw new Error("表头有重复列名，请重命名后导入");
+  if (columns.includes("__proto__"))
+    throw new Error("列名 __proto__ 属于保留名称，请重命名后导入");
   if (
     nonempty.some((row) =>
       row.some((value) => typeof value === "string" && value.length > 2000),
@@ -47,6 +52,41 @@ function normalize(rows) {
       .slice(1)
       .map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i] ?? null]))),
   };
+}
+function detectDelimiter(text) {
+  // A comma can be part of a heading or measurement in a tab/semicolon file.
+  // Compare complete records, respecting escaped quotes and multiline cells.
+  const options = {
+    bom: true,
+    skip_empty_lines: true,
+    max_record_size: 200000,
+  };
+  const candidates = [];
+  for (const delimiter of [",", "\t", ";"]) {
+    try {
+      const [header] = parse(text, { ...options, delimiter, to: 1 });
+      if (header?.length > 1)
+        candidates.push({ delimiter, width: header.length });
+    } catch {
+      // A quoted header can be invalid with the wrong delimiter.
+    }
+  }
+  if (candidates.length < 2) return candidates[0]?.delimiter ?? ",";
+  const consistent = candidates
+    .filter(({ delimiter }) => {
+      try {
+        parse(text, { ...options, delimiter, to: 20 });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => b.width - a.width);
+  if (consistent.length > 1 && consistent[0].width === consistent[1].width)
+    throw new Error(
+      "多个分隔符都能拆出相同列数，请将含分隔符的内容用双引号括起，或另存为 TSV",
+    );
+  return (consistent[0] || candidates[0]).delimiter;
 }
 export async function importFile({
   name,
@@ -69,14 +109,19 @@ export async function importFile({
     sheets = [];
   if (/\.xlsx$/i.test(name)) {
     // Inspect the central directory without inflating entries before ExcelJS.
-    let expanded = 0, entries = 0;
+    let expanded = 0,
+      entries = 0;
     try {
-      unzipSync(bytes, { filter(entry) {
-        expanded += entry.originalSize;
-        if (++entries > 4096 || expanded > 64 * 1024 * 1024)
-          throw new Error("XLSX 解压后超过64MB或文件条目过多，请另存为CSV或减少工作表后导入");
-        return false;
-      } });
+      unzipSync(bytes, {
+        filter(entry) {
+          expanded += entry.originalSize;
+          if (++entries > 4096 || expanded > 64 * 1024 * 1024)
+            throw new Error(
+              "XLSX 解压后超过64MB或文件条目过多，请另存为CSV或减少工作表后导入",
+            );
+          return false;
+        },
+      });
     } catch (error) {
       if (error.message.startsWith("XLSX 解压")) throw error;
       throw new Error("无法读取此 XLSX，请在表格软件中另存为标准 XLSX 后重试");
@@ -104,28 +149,30 @@ export async function importFile({
       };
     const ws = workbook.getWorksheet(sheet || defaultSheet);
     if (!ws) throw new Error("找不到所选工作表");
-    if (ws.rowCount > 30001 || ws.columnCount > 100)
+    // ExcelJS scans all rows on each columnCount access.
+    const width = ws.columnCount;
+    if (ws.rowCount > DATA_FILE.maxRows + 1 || width > DATA_FILE.maxColumns)
       throw new Error("工作表最多30000行、100列");
     const rows = [];
-    ws.eachRow({ includeEmpty: true }, (row) => {
+    ws.eachRow((row) => {
       rows.push(
-        Array.from({ length: ws.columnCount }, (_, i) => {
-          const v = row.getCell(i + 1).value;
-          if (row.getCell(i + 1).isMerged)
+        Array.from({ length: width }, (_, i) => {
+          const cell = row.findCell(i + 1);
+          if (!cell) return null;
+          if (cell.isMerged)
             throw new Error("工作表含合并单元格，请取消合并并逐行填写后导入");
+          // ExcelJS omits falsy cached results from the value object. Read
+          // the dedicated accessor so 0 and FALSE remain valid observations.
+          const formula = cell.type === ExcelJS.ValueType.Formula;
+          const v = formula ? cell.result : cell.value;
+          if (formula && v == null)
+            throw new Error(
+              "公式没有缓存计算结果，请在表格软件中重新计算并保存，或粘贴为数值后导入",
+            );
           if (v && typeof v === "object") {
             if (v instanceof Date)
               return v.toISOString().replace(/T00:00:00\.000Z$/, "");
-            if (v.formula || v.sharedFormula) {
-              if (v.result == null)
-                throw new Error(
-                  "公式没有缓存计算结果，请在表格软件中重新计算并保存，或粘贴为数值后导入",
-                );
-              if (typeof v.result === "object")
-                throw new Error("表格包含公式错误，请修正错误单元格后导入");
-              return v.result;
-            }
-            if (v.error)
+            if (formula || v.error)
               throw new Error("表格包含公式错误，请修正错误单元格后导入");
             if (v.richText) return v.richText.map((t) => t.text).join("");
             return v.text ?? null;
@@ -147,24 +194,9 @@ export async function importFile({
         "文件编码无法识别，请切换为 GB18030，或将文件另存为 UTF-8 后重试",
       );
     }
-    let delimiter = /\.tsv$/i.test(name) ? "\t" : ",";
-    if (!/\.tsv$/i.test(name))
-      for (const candidate of [",", "\t", ";"]) {
-        try {
-          const header = parse(text, {
-            bom: true,
-            delimiter: candidate,
-            to: 1,
-            skip_empty_lines: true,
-          });
-          if (header[0]?.length > 1) {
-            delimiter = candidate;
-            break;
-          }
-        } catch {
-          /* Try the next supported delimiter, respecting quoted fields. */
-        }
-      }
+    if (text.includes("\0"))
+      throw new Error("文件编码不符或含空字符，请将文件另存为 UTF-8 后重试");
+    const delimiter = /\.tsv$/i.test(name) ? "\t" : detectDelimiter(text);
     let records;
     try {
       records = parse(text, {

@@ -1,4 +1,5 @@
 import { RESEARCH } from "../shared/recipes-v4.mjs";
+import { groupedRows, uniqueCombinations } from "./observation-keys.mjs";
 export function validateResearch(p, rows, issues, warnings) {
   const { recipeId: id, mapping: m, params: s } = p,
     recipe = RESEARCH.find((r) => r.id === id);
@@ -8,14 +9,8 @@ export function validateResearch(p, rows, issues, warnings) {
   const nums = (k) => rows.map((r) => Number(r[m[k]])),
     vals = (k) => rows.map((r) => String(r[m[k]])),
     distinct = (k) => new Set(vals(k)).size;
-  const unique = (...keys) =>
-    new Set(rows.map((r) => JSON.stringify(keys.map((k) => r[m[k]])))).size ===
-    rows.length;
-  const groups = m.group
-    ? [...new Set(vals("group"))].map((k) =>
-        rows.filter((r) => String(r[m.group]) === k),
-      )
-    : [rows];
+  const unique = (...keys) => uniqueCombinations(p, rows, ...keys);
+  const groups = groupedRows(rows, m.group);
   if (
     [
       "dendrogram",
@@ -65,8 +60,7 @@ export function validateResearch(p, rows, issues, warnings) {
         "聚类热图需完整且不重复的2–150行、2–100列矩阵，不自动补齐缺失格",
       );
     if (s.normalization === "row_z")
-      for (const key of new Set(vals("row"))) {
-        const a = rows.filter((r) => String(r[m.row]) === key);
+      for (const a of groupedRows(rows, m.row)) {
         if (new Set(a.map((r) => Number(r[m.value]))).size < 2) {
           issues.push("存在恒定特征，无法按行标准化；可改用原始数值");
           break;

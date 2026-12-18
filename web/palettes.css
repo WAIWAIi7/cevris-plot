@@ -9,6 +9,7 @@
   gap: 8px;
 }
 .scheme-quick button {
+  display: block;
   padding: 7px;
   border: 1px solid #d7e2e9;
   border-radius: 8px;

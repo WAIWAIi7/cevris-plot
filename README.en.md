@@ -6,13 +6,21 @@ An R-first scientific figure editor and agent Skill. Choose a chart, import data
 
 ![Cevris Plot home](docs/images/home.png)
 
-Version 0.8.2 is a preview release validated on Windows x64. See [release notes](RELEASE_NOTES.md) for limitations and known dependency advisories.
+Version 0.9.0 is a preview release validated on Windows x64. See the [release notes](RELEASE_NOTES.md).
 
 DeepSeek Harness has a double-click `install-dsh-skill.cmd` registration entrypoint. The release also includes a dedicated `cevris-plot-doubao.zip` resource bundle for Doubao Desktop work tasks; client loading and store approval require separate validation. See [host integration](docs/AGENT_HOSTS.md).
 
 ## Start locally
 
-**[Download the Windows one-click installer](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.8.2/install-cevris-plot.cmd)** · [Portable ZIP](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.8.2/cevris-plot.zip) · [Release](https://github.com/WAIWAIi7/cevris-plot/releases/tag/v0.8.2)
+**[Download the Windows one-click installer](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/install-cevris-plot.cmd)** · [Portable ZIP](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/cevris-plot.zip) · [Release](https://github.com/WAIWAIi7/cevris-plot/releases/tag/v0.9.0)
+
+Install upgrades in a new folder and open the address shown by the launcher. It remembers a free local port when older versions are running. Transfer saved work using editable project or composition JSON files.
+
+## Start with data
+
+Choose **Import data** on the home page. Upload a file or paste a rectangular selection from Excel or WPS, including headers. Inspect the first three rows, enter optional study context and select **Update suggestions**. Local rules suggest charts and explain their choices. You can also select any numbered template. Confirm the column mapping before drawing.
+
+The library keeps imported data by default. Switching compatible charts keeps manual column choices. Undo a chart switch with Ctrl+Z. To explore a demo, select **Use sample data**. The previous imported workspace is recoverable from **My projects** until the page reloads.
 
 Choose any writable folder in the installer, or extract the release ZIP there and run first-install.cmd. Later use start.cmd to open the local editor. R is extracted as files without running its installer or writing registry/Start Menu entries. Node/OpenSSL downloads, preloaded archives, external Node/R, repeat installation and logs are supported. The release frontend is used as-is; lifecycle scripts are disabled for npm dependencies. The fixed 2 GB gate has been replaced with an estimate of missing components. Start Menu shortcuts are optional.
 
@@ -83,6 +91,6 @@ R discovery uses `.runtime/R/bin/Rscript.exe` on Windows, or `FIGURE_RSCRIPT`; d
 
 The source archive can be extracted into an independent GitHub repository. It includes MIT licensing, lockfiles, ignore rules and [contribution instructions](CONTRIBUTING.md). Packaging checks common credential patterns, personal paths and file sizes; this is not a complete security audit. It never uploads files or creates a remote repository. The package is marked private only to prevent accidental npm publication.
 
-The production dependency audit still reports eight moderate transitive package entries, with zero high or critical entries. Publish as a development release with this finding disclosed; see [security status](SECURITY.md).
+Both full and production-only npm audits reported zero advisories for this lockfile on 2026-12-18. See [security status](SECURITY.md) for scope and history.
 
 MIT license for project code. Third-party runtimes and packages retain their own licenses. No competitor code or screenshots are included in the distribution.

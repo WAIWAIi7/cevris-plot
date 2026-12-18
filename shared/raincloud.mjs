@@ -170,13 +170,13 @@ export function validateRaincloud(p, rows, issues, warnings) {
     groups = new Map();
   for (const row of rows) {
     const key = JSON.stringify([
-      row[p.mapping.group],
-      ...(grouped ? [row[p.mapping.series]] : []),
+      String(row[p.mapping.group]),
+      ...(grouped ? [String(row[p.mapping.series])] : []),
     ]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(Number(row[p.mapping.value]));
   }
-  if (grouped && new Set(rows.map((r) => r[p.mapping.group])).size > 12)
+  if (grouped && new Set(rows.map((r) => String(r[p.mapping.group]))).size > 12)
     issues.push("分组云雨图最多支持12个分面，请筛选实验条件");
   if (!p.params.cloudVisible) return;
   if ([...groups.values()].some((v) => v.length < 3))

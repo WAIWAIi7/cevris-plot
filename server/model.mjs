@@ -3,6 +3,8 @@ import { validateVariants } from "./validate-variants.mjs";
 import { z } from "zod";
 import { PARAMS, defaults, recipeById, PALETTE } from "../shared/catalog.mjs";
 import { reconcileColors } from "../shared/colors.mjs";
+import { inferSignificanceKind } from "../shared/significance.mjs";
+import { groupedRows, uniqueCombinations } from "./observation-keys.mjs";
 import { validateExtensions } from "./validate-extensions.mjs";
 import { validatePack } from "./validate-pack.mjs";
 import { validateResearch } from "./validate-research.mjs";
@@ -58,7 +60,7 @@ const projectSchema = z.object({
   originalData: tableSchema.optional(),
   mapping: z.record(
     z.string(),
-    z.union([z.string().max(100), z.array(z.string().max(100)).max(60)]),
+    z.union([z.string().max(100), z.array(z.string().max(100)).max(100)]),
   ),
   labels: z.object({
     title: z.string().max(200),
@@ -78,7 +80,7 @@ const projectSchema = z.object({
     .array(
       z.object({
         kind: z.string().max(50),
-        details: z.string().max(500),
+        details: z.string().max(65536),
         time: z.string().max(60),
         before: z.number(),
         after: z.number(),
@@ -87,9 +89,10 @@ const projectSchema = z.object({
     .max(100)
     .default([]),
 });
-export function parseProject(raw) {
+export function parseProject(raw, { snapshot = true } = {}) {
   const p = projectSchema.parse(raw);
-  p.originalData ??= structuredClone(p.data);
+  // Read-only requests omit the original table. Still validate it if supplied.
+  if (snapshot) p.originalData ??= structuredClone(p.data);
   if (p.data.source) delete p.data.source.base64;
   if (new Set(p.data.columns).size !== p.data.columns.length)
     throw new Error("列名不可重复");
@@ -98,7 +101,11 @@ export function parseProject(raw) {
 export const missing = (v) =>
   v === null || v === undefined || (typeof v === "string" && v.trim() === "");
 export const numeric = (v) =>
-  !missing(v) && typeof v !== "boolean" && Number.isFinite(Number(v));
+  typeof v === "number"
+    ? Number.isFinite(v)
+    : typeof v === "string" &&
+      /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim()) &&
+      Number.isFinite(Number(v));
 export function profile(table) {
   return table.columns.map((name) => {
     const values = table.rows.map((r) => r[name]),
@@ -112,9 +119,11 @@ export function profile(table) {
     };
   });
 }
-export function suggestMapping(recipeId, table) {
+const identifier =
+  /^(?:id|(?:sample|subject|patient)(?:[ _.-]?(?:id|no|number))?|(?:样本|个体)(?:编号)?|编号)$/i;
+const foldChange = /log.?2.?(?:fc|fold.?change)|log.?fc|对数倍数/i;
+export function suggestMapping(recipeId, table, cols = profile(table)) {
   const recipe = recipeById(recipeId),
-    cols = profile(table),
     used = new Set(),
     map = {};
   const hints = {
@@ -125,44 +134,66 @@ export function suggestMapping(recipeId, table) {
     date: /日期|date/i,
     angle: /角|方向|angle|bearing/i,
     taxon: /物种|分类单元|taxon|species|otu|asv/i,
-    stage1: /初始|第一阶段|stage.?1/i,
-    stage2: /响应|第二阶段|stage.?2/i,
-    stage3: /结局|第三阶段|stage.?3/i,
+    stage1: /初始|第一阶段|stage.?1|^initial$/i,
+    stage2: /响应|第二阶段|stage.?2|^response$/i,
+    stage3: /结局|第三阶段|stage.?3|^outcome$/i,
     source: /来源|节点一|source|from/i,
     target: /去向|节点二|target|to$/i,
     sequence: /次序|时间|sequence|time|order/i,
-    se: /标准误|stderr|^se$/i,
+    se: /标准误|stderr|standard.?error|^se$/i,
     element: /基因|元素|element|gene/i,
     set: /集合|set/i,
-    a: /^根$|组成一|^a$/i,
-    b: /^茎$|组成二|^b$/i,
-    c: /^叶$|组成三|^c$/i,
-    first: /手工|方法一|method.?a|before|baseline/i,
-    second: /图像|方法二|method.?b|after|followup/i,
+    a: /^根$|组成一|^a$|^root$/i,
+    b: /^茎$|组成二|^b$|^stem$/i,
+    c: /^叶$|组成三|^c$|^leaf$/i,
+    first: /手工|方法一|method.?a|before|baseline|manual/i,
+    second: /图像|方法二|method.?b|after|followup|image/i,
     chromosome: /染色体|chromosome|chr$/i,
     position: /位置|position|pos$/i,
-    group: /处理|组|group|condition|treatment|阶段/i,
+    group: /处理|组|group|condition|treatment|阶段|^category$/i,
     value: /根长|测量|数值|value|length|weight|表达量|干重/i,
-    x: /时间|株高|平均表达|假阳性率|召回率|recall|fpr|time|height|basemean|x$/i,
-    y: /根长|数值|估计值|真阳性率|精确率|生存概率|tpr|precision|survival|value|length|y$/i,
-    effect: /log.?2.?fc|log.?fold|对数倍数|effect/i,
-    p: /padj|fdr|p.?value|显著|q.?value/i,
+    x: /时间|株高|平均表达|假阳性率|召回率|recall|fpr|time|height|base.?mean|mean.?expression|^x$/i,
+    y: /根长|数值|估计值|真阳性率|精确率|生存概率|tpr|precision|survival|value|length|estimate|^y$/i,
+    effect: /log.?fold|^lfc$|^effect(?:[ _.-]?size)?$/i,
+    p: /^(显著性|显著性水平)$/i,
     row: /基因|gene|feature|row/i,
     column: /样本|sample|column/i,
     label: /基因|gene|name|id/i,
-    subject: /个体|样本|subject|patient|sample|编号/i,
-    series: /品种|器官|series|type|类别/i,
-    size: /生物量|表达比例|size|weight|percent/i,
-    term: /通路|指标|term|pathway|name/i,
+    subject: /个体|样本|subject|patient|sample|编号|^id$/i,
+    series: /品种|器官|series|type|类别|cultivar|genotype|organ|^status$/i,
+    component: /组分|成分|component/i,
+    reference: /参考|reference/i,
+    size: /生物量|表达比例|size|weight|percent|biomass/i,
+    term: /通路|指标|term|pathway|name|trait|^task$|^step$/i,
     ratio: /ratio|比例/i,
     count: /count|命中|个体数|计数/i,
-    estimate: /estimate|估计/i,
+    estimate: /estimate|估计|^effect$/i,
     lower: /lower|下限|lwr/i,
     upper: /upper|上限|upr/i,
   };
   Object.assign(
     hints,
     {
+      paired: {
+        group: /处理|组|阶段|时间|group|condition|treatment|stage|time/i,
+      },
+      gantt: { group: /类型|组|type|group/i },
+      genomic_intervals: { group: /类型|组|type|group/i },
+      stacked_area: { group: /器官|organ|series|处理|组|group|treatment/i },
+      streamgraph: { group: /器官|organ|series|处理|组|group|treatment/i },
+      bump: { group: /材料|accession|处理|组|group|treatment/i },
+      radar: { group: /材料|accession|处理|组|group|treatment/i },
+      connected_scatter: {
+        x: /^x$|株高|height/i,
+        group: /样本|个体|subject|sample|组|group|^id$/i,
+      },
+      calibration: {
+        x: /预测|predicted/i,
+        y: /观测|observed/i,
+        group: /模型|model|组|group/i,
+      },
+      residual: { x: /拟合|fitted/i, y: /残差|residual/i },
+      oncoprint: { group: /状态|status|组|group/i },
       roc: {
         x: /假阳性率|false.?positive|^fpr$/i,
         y: /真阳性率|true.?positive|sensitivity|^tpr$/i,
@@ -180,39 +211,73 @@ export function suggestMapping(recipeId, table) {
       dot_matrix: {
         row: /基因|gene|feature/i,
         column: /细胞群|cluster|cell.?type|组|group/i,
-        value: /平均表达|表达|average|expression/i,
+        value: /平均表达|^表达量?$|average|mean.?expression|^expression$/i,
         size: /表达比例|比例|fraction|pct|percent/i,
       },
     }[recipeId] || {},
   );
-  for (const r of recipe.roles) {
-    if (r.type === "multi") {
-      map[r.id] = cols
-        .filter(
+  // Reserve explicitly named fields before positional guesses. In particular,
+  // never let a numeric sample ID or group code become a PCA feature.
+  const singles = recipe.roles.filter((r) => r.type !== "multi");
+  const assign = (role, column) => {
+    if (!column) return;
+    map[role.id] = column.name;
+    used.add(column.name);
+  };
+  for (const role of singles) {
+    const available = cols.filter((c) => !used.has(c.name));
+    let match;
+    if (role.id === "p") {
+      const prefer = recipeId === "manhattan" ? "raw" : "adjusted";
+      match =
+        available.find((c) => inferSignificanceKind(c.name) === prefer) ||
+        (recipeId !== "enrichment" &&
+          available.find((c) => inferSignificanceKind(c.name)));
+    } else if (role.id === "effect") {
+      match = available.find((c) => foldChange.test(c.name));
+    }
+    // Let validation report bad cells in a named measurement instead of
+    // silently switching to another column that happens to be numeric.
+    assign(
+      role,
+      match ||
+        available.find(
           (c) =>
-            c.type === "number" &&
-            !used.has(c.name) &&
-            !/^(id|sample.?id|subject.?id|样本编号|个体编号|编号)$/i.test(
-              c.name,
-            ),
-        )
-        .map((c) => c.name);
-      continue;
-    }
-    const candidates = cols.filter(
-      (c) => r.type !== "number" || c.type === "number",
+            hints[role.id]?.test(c.name) &&
+            (role.type !== "number" || !inferSignificanceKind(c.name)),
+        ),
     );
-    const match =
-      candidates.find((c) => hints[r.id]?.test(c.name) && !used.has(c.name)) ||
-      candidates.find(
-        (c) =>
-          !used.has(c.name) && (r.type === "number" || c.type === "category"),
-      );
-    if (match && (r.required || hints[r.id]?.test(match.name))) {
-      map[r.id] = match.name;
-      used.add(match.name);
-    }
   }
+  for (const role of singles) {
+    // Never infer an effect or P value from an unrelated measurement.
+    if (map[role.id] || !role.required || ["effect", "p"].includes(role.id))
+      continue;
+    const numericRole = role.type === "number";
+    assign(
+      role,
+      cols.find(
+        (c) =>
+          !used.has(c.name) &&
+          (numericRole
+            ? c.type === "number" &&
+              !identifier.test(c.name) &&
+              !inferSignificanceKind(c.name)
+            : c.type === "category"),
+      ),
+    );
+  }
+  for (const role of recipe.roles.filter((r) => r.type === "multi"))
+    map[role.id] = cols
+      .filter(
+        (c) =>
+          c.type === "number" &&
+          !used.has(c.name) &&
+          !identifier.test(c.name) &&
+          !/^(?:group|condition|treatment|分组|组别|处理)(?:[ _.-]?(?:id|code|编号))?$/i.test(
+            c.name,
+          ),
+      )
+      .map((c) => c.name);
   return map;
 }
 export function validateData(p) {
@@ -290,9 +355,7 @@ export function validateData(p) {
         "某个分组的测量值完全相同，无法估计密度，可改用箱线图或散点图",
       );
   }
-  const uniquePairs = (a, b) =>
-    new Set(rows.map((r) => JSON.stringify([r[p.mapping[a]], r[p.mapping[b]]])))
-      .size === rows.length;
+  const uniquePairs = (a, b) => uniqueCombinations(p, rows, a, b);
   if (p.recipeId === "paired" && !uniquePairs("subject", "group"))
     issues.push("同一个体在同一条件下有多条记录，请先整理技术重复");
   if (p.recipeId === "line" && !uniquePairs("group", "x"))
@@ -311,11 +374,8 @@ export function validateData(p) {
     issues.push("组成数值不能为负");
   if (
     p.recipeId === "percent_bar" &&
-    groups.some(
-      (g) =>
-        rows
-          .filter((r) => String(r[p.mapping.group]) === g)
-          .reduce((a, r) => a + Number(r[p.mapping.value]), 0) <= 0,
+    groupedRows(rows, p.mapping.group).some(
+      (group) => group.reduce((a, r) => a + Number(r[p.mapping.value]), 0) <= 0,
     )
   )
     issues.push("百分比图每组总量必须大于0");
@@ -343,6 +403,8 @@ export function validateData(p) {
     Array.isArray(p.mapping.columns)
   ) {
     if (rows.length < 3) issues.push("矩阵计算至少需要3个完整样本");
+    if (p.mapping.group && p.mapping.columns.includes(p.mapping.group))
+      issues.push("分组列不可同时用作数值特征");
     if (
       p.mapping.columns.some(
         (c) => new Set(rows.map((r) => Number(r[c]))).size < 2,
@@ -350,8 +412,15 @@ export function validateData(p) {
     )
       issues.push("数值列含常数列，请取消选择该列");
   }
-  if (p.recipeId === "volcano" && p.params.pKind === "raw")
-    warnings.push("当前使用原始显著性，阈值未校正多重比较");
+  if (p.recipeId === "volcano") {
+    const inferred = inferSignificanceKind(p.mapping.p);
+    if (inferred && p.params.pKind !== inferred)
+      warnings.push(
+        "显著性列名与所选显著性类型不一致，请核对原始或校正后 P 值",
+      );
+    if (p.params.pKind === "raw")
+      warnings.push("当前使用原始显著性，阈值未校正多重比较");
+  }
   validateExtensions(p, rows, issues, warnings);
   validatePack(p, rows, issues, warnings);
   validateResearch(p, rows, issues, warnings);
@@ -379,6 +448,10 @@ export function transform(p, action) {
       valueColumns.some((c) => c === idColumn || !p.data.columns.includes(c))
     )
       throw new Error("请选择行名称列和有效数值列");
+    if (new Set(valueColumns).size !== valueColumns.length)
+      throw new Error("数值列不能重复选择");
+    if (before * valueColumns.length > 30000)
+      throw new Error("展开后超过30000行，请减少选中的列");
     const rows = p.data.rows.flatMap((r) =>
       valueColumns.map((c) => ({
         行名称: r[idColumn],
@@ -386,13 +459,15 @@ export function transform(p, action) {
         数值: r[c] ?? null,
       })),
     );
-    if (rows.length > 30000)
-      throw new Error("展开后超过30000行，请减少选中的列");
     next.data = { ...p.data, columns: ["行名称", "列名称", "数值"], rows };
-    next.mapping =
-      p.recipeId === "heatmap"
-        ? { row: "行名称", column: "列名称", value: "数值" }
-        : { group: "列名称", value: "数值" };
+    next.mapping = [
+      "heatmap",
+      "clustered_heatmap",
+      "binary_heatmap",
+      "circular_heatmap",
+    ].includes(p.recipeId)
+      ? { row: "行名称", column: "列名称", value: "数值" }
+      : { group: "列名称", value: "数值" };
   } else if (action.kind === "filter") {
     if (!p.data.columns.includes(action.column))
       throw new Error("筛选列不存在");
@@ -402,7 +477,17 @@ export function transform(p, action) {
     if (!next.data.rows.length) throw new Error("筛选后没有数据");
   } else if (action.kind === "reset") {
     next.data = structuredClone(p.originalData);
-    next.mapping = suggestMapping(p.recipeId, next.data);
+    // Resetting a row filter must not change a user's measurement or P column.
+    // Rebuild mappings only after a reshape changed the available fields.
+    if (
+      p.data.columns.length !== next.data.columns.length ||
+      p.data.columns.some((name) => !next.data.columns.includes(name))
+    ) {
+      next.mapping = suggestMapping(p.recipeId, next.data);
+      if (p.recipeId === "volcano" && next.mapping.p !== p.mapping.p)
+        next.params.pKind =
+          inferSignificanceKind(next.mapping.p) ?? next.params.pKind;
+    }
   } else throw new Error("不支持的整理操作");
   next.transforms.push({
     kind: action.kind,
@@ -413,9 +498,10 @@ export function transform(p, action) {
   });
   return reconcileColors(parseProject(next));
 }
-export function recommendations(table, context = "") {
-  const cols = profile(table),
-    numericCount = cols.filter((c) => c.type === "number").length,
+export function recommendations(table, context = "", cols = profile(table)) {
+  const numericCount = cols.filter(
+      (c) => c.type === "number" && !identifier.test(c.name),
+    ).length,
     cat = cols.find(
       (c) => c.type === "category" && c.distinct >= 2 && c.distinct <= 8,
     );
@@ -492,8 +578,10 @@ export function recommendations(table, context = "") {
       reason: "实验背景涉及测量方法比较，需确认同一样本的两种同单位测量。",
     });
   if (
-    /log.?2.?fc|对数倍数/i.test(names) &&
-    /padj|fdr|显著|p.?value/i.test(names)
+    table.columns.some((name) => foldChange.test(name)) &&
+    table.columns.some(
+      (name) => inferSignificanceKind(name) || /显著/.test(name),
+    )
   )
     results.push({
       id: "volcano",
@@ -512,20 +600,13 @@ export function recommendations(table, context = "") {
       },
       { id: "box", reason: "可比较各组中位数与四分位范围。" },
     );
-  const densityMapping = suggestMapping("raincloud", table),
+  const densityMapping = suggestMapping("raincloud", table, cols),
     densityGroups = new Map();
   if (densityMapping.group && densityMapping.value) {
     for (const row of table.rows) {
       const key = row[densityMapping.group],
         value = row[densityMapping.value];
-      if (
-        key == null ||
-        String(key).trim() === "" ||
-        value == null ||
-        String(value).trim() === "" ||
-        !Number.isFinite(Number(value))
-      )
-        continue;
+      if (key == null || String(key).trim() === "" || !numeric(value)) continue;
       if (!densityGroups.has(String(key))) densityGroups.set(String(key), []);
       densityGroups.get(String(key)).push(Number(value));
     }

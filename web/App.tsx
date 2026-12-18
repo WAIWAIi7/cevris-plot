@@ -2,7 +2,7 @@ import { BRAND } from "./brand";
 import { DataImport, InputGuide } from "./DataImport";
 import "./import.css";
 import { tx, useLocale, localizeRecipe, localizeSpec } from "./i18n";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BarChart3,
@@ -73,13 +73,15 @@ import { emptyComposition, addPanel } from "../shared/composition.mjs";
 import "./workspace.css";
 import { LiveFigure } from "./LiveFigure";
 import { latestPreviewQueue } from "./preview-queue.mjs";
+import { filterRecipes, recentRecipes } from "../shared/library.mjs";
 import {
-  filterRecipes,
-  newRecipeIds,
-  DATA_SHAPES,
-  dataShape,
-  recentRecipes,
-} from "../shared/library.mjs";
+  editProject,
+  changeTemplate,
+  compatibleFields,
+  syncSignificance,
+  validationSettings,
+  sameFigureData,
+} from "./editor-state.mjs";
 import { StudioLibrary } from "./StudioLibrary";
 import "./style.css";
 import "./atlas.css";
@@ -100,9 +102,16 @@ function App() {
     [rawCatalog, setCatalog] = useState<any[]>([]),
     [rawSpecs, setSpecs] = useState<any>({}),
     [runtime, setRuntime] = useState<any>({});
-  const catalog = rawCatalog.map(localizeRecipe);
-  const specs = Object.fromEntries(
-    Object.entries(rawSpecs).map(([k, v]) => [k, localizeSpec(k, v)]),
+  const catalog = useMemo(
+    () => rawCatalog.map(localizeRecipe),
+    [rawCatalog, locale],
+  );
+  const specs = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(rawSpecs).map(([k, v]) => [k, localizeSpec(k, v)]),
+      ),
+    [rawSpecs, locale],
   );
   const [page, setPageState] = useState(() =>
       ["home", "editor", "library", "data", "composition"].includes(
@@ -112,7 +121,6 @@ function App() {
         : "home",
     ),
     [tab, setTab] = useState("style"),
-    [selected, setSelected] = useState("violin"),
     [query, setQuery] = useState(""),
     [family, setFamily] = useState("全部");
   const [libraryScope, setLibraryScope] = useState("all"),
@@ -175,9 +183,9 @@ function App() {
     setPanelTarget(null);
     setPage("composition");
   }
-  const [preview, setPreview] = useState(""),
+  const [lastSvg, setPreview] = useState(""),
     [previewProject, setPreviewProject] = useState<any>(null),
-    [metadata, setMetadata] = useState<any>(null),
+    [lastMetadata, setMetadata] = useState<any>(null),
     [rendering, setRendering] = useState(false),
     [renderError, setRenderError] = useState(""),
     [retry, setRetry] = useState(0);
@@ -258,19 +266,37 @@ function App() {
     redo = useRef<any[]>([]),
     lastEdit = useRef({ label: "", time: 0 });
   const previewQueue = useRef<any>(null);
-  const recipe = catalog.find((r) => r.id === project?.recipeId),
-    chosen = catalog.find((r) => r.id === selected);
-  const visibleRecipes = filterRecipes(catalog, {
-    query,
-    family,
-    scope: libraryScope,
-    shape: dataShapeFilter,
-    favorites,
-    recent,
-  });
+  const recipe = catalog.find((r) => r.id === project?.recipeId);
+  const preview =
+    sameFigureData(previewProject, project) && !renderError ? lastSvg : "";
+  const metadata = preview ? lastMetadata : null;
+  const visibleRecipes = useMemo(
+    () =>
+      page === "library"
+        ? filterRecipes(catalog, {
+            query,
+            family,
+            scope: libraryScope,
+            shape: dataShapeFilter,
+            favorites,
+            recent,
+          })
+        : [],
+    [
+      page,
+      catalog,
+      query,
+      family,
+      libraryScope,
+      dataShapeFilter,
+      favorites,
+      recent,
+    ],
+  );
   useEffect(() => {
-    if (project?.recipeId) setRecent((a) => recentRecipes(a, project.recipeId));
-  }, [project?.recipeId]);
+    if (page === "editor" && project?.recipeId)
+      setRecent((a) => recentRecipes(a, project.recipeId));
+  }, [page, project?.recipeId]);
   useEffect(() => {
     try {
       localStorage.setItem("figure-favorites", JSON.stringify(favorites));
@@ -324,7 +350,6 @@ function App() {
       const normalized = reconcileColors(p);
       current.current = normalized;
       setProject(normalized);
-      setSelected(p.recipeId);
       setSaveState(
         saved && p === saved
           ? tx("已打开智能体准备的项目")
@@ -334,14 +359,32 @@ function App() {
       );
     })().catch((e) => setMessage(e.message));
   }, [bootstrapRetry]);
+  const paper = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = paper.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.deltaY) return;
+      e.preventDefault();
+      setZoom((z) =>
+        Math.max(0.25, Math.min(3, z + (e.deltaY < 0 ? 0.1 : -0.1))),
+      );
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [page, !!project]);
   useEffect(() => {
     current.current = project;
     if (!project) return;
     const t = setTimeout(
       () =>
         saveDraft(project)
-          .then(() => setSaveState(tx("草稿已保存在本机")))
-          .catch(() => setSaveState(tx("请手动保存项目"))),
+          .then(() => {
+            if (current.current === project) setSaveState("草稿已保存在本机");
+          })
+          .catch(() => {
+            if (current.current === project) setSaveState("请手动保存项目");
+          }),
       600,
     );
     return () => clearTimeout(t);
@@ -361,20 +404,26 @@ function App() {
     );
     return () => previewQueue.current.dispose();
   }, []);
+  const figureIdentity = useMemo(
+    () => ({}),
+    [project?.recipeId, project?.data, project?.mapping],
+  );
+  const displayFigure = page === "editor" || modal === "export";
+  const inspectData = displayFigure || page === "data";
+  const settings = project && validationSettings(project);
   useEffect(() => {
-    if (!project) return;
+    if (!project || !displayFigure) return;
     setRenderError("");
-    previewQueue.current.submit(
-      project,
-      JSON.stringify([project.recipeId, project.data, project.mapping]),
-    );
-  }, [project, retry]);
+    if (project !== previewProject || !lastSvg)
+      previewQueue.current.submit(project, figureIdentity);
+  }, [project, retry, displayFigure]);
   useEffect(() => {
-    if (!project) return;
+    if (!project || !inspectData) return;
     let cancelled = false;
+    setInspection(null);
     const t = setTimeout(
       () =>
-        api("/api/inspect", project)
+        api("/api/inspect?compact=1", { ...project, originalData: undefined })
           .then((r) => {
             if (!cancelled) {
               setInspection(r);
@@ -383,14 +432,20 @@ function App() {
               );
             }
           })
-          .catch(() => {}),
-      300,
+          .catch((e) => {
+            if (!cancelled)
+              setInspection({
+                profile: [],
+                check: { ok: false, issues: [e.message], warnings: [] },
+              });
+          }),
+      120,
     );
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [project]);
+  }, [figureIdentity, settings, inspectData, retry]);
   useEffect(() => {
     if (!message || !project) return;
     const t = setTimeout(() => setMessage(""), 7000);
@@ -442,7 +497,18 @@ function App() {
         "input,textarea,select,[contenteditable=true]",
       );
       if (e.key === "Escape" && !modal) setFocusMode(false);
-      if (page === "home" || page === "composition") return;
+      if (
+        page === "library" &&
+        !modal &&
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        e.key === "/"
+      ) {
+        e.preventDefault();
+        document.getElementById("library-search")?.focus();
+      }
+      if (page !== "editor" && page !== "data") return;
       if (
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "s" &&
@@ -457,10 +523,6 @@ function App() {
         e.preventDefault();
         travel(e.shiftKey ? "redo" : "undo");
       }
-      if (e.key === "/" && page === "library") {
-        e.preventDefault();
-        document.getElementById("chart-search")?.focus();
-      }
     };
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
@@ -472,21 +534,23 @@ function App() {
       label !== lastEdit.current.label ||
       Date.now() - lastEdit.current.time > 900
     ) {
-      undo.current.push(clone(p));
+      undo.current.push(p);
       if (undo.current.length > 30) undo.current.shift();
     }
     lastEdit.current = { label, time: Date.now() };
     redo.current = [];
     setUndoCount(undo.current.length);
     setRedoCount(0);
-    const n = clone(p);
-    fn(n);
-    const normalized = reconcileColors(n);
+    const normalized = editProject(p, fn);
     current.current = normalized;
     setProject(normalized);
-    setSaveState(tx("有未保存的调整"));
+    setSaveState("有未保存的调整");
   }
+  const lastUserProject = useRef<any>(null);
   function replace(p: any) {
+    if (current.current && !current.current.data.synthetic)
+      lastUserProject.current = current.current;
+    setSaveState("有未保存的调整");
     setPanelTarget(null);
     generation.current++;
     history.replaceState(null, "", location.pathname + location.hash);
@@ -500,17 +564,20 @@ function App() {
     setPreview("");
     setMetadata(null);
     setInspection(null);
-    setSelected(p.recipeId);
+    setPreviewProject(null);
     lastEdit.current = { label: "", time: 0 };
   }
   function travel(direction: string) {
     const from = direction === "undo" ? undo.current : redo.current,
       to = direction === "undo" ? redo.current : undo.current;
     if (!from.length) return;
-    to.push(clone(current.current));
-    const p = from.pop();
-    p.id = current.current.id;
-    p.revision = current.current.revision;
+    to.push(current.current);
+    const p = {
+      ...from.pop(),
+      id: current.current.id,
+      revision: current.current.revision,
+    };
+    setSaveState("有未保存的调整");
     current.current = p;
     setProject(p);
     setUndoCount(undo.current.length);
@@ -530,40 +597,79 @@ function App() {
   async function useExample(id: string) {
     setPanelTarget(null);
     await task(tx("正在打开示例"), async () => {
-      replace(await api("/api/examples/" + id));
+      const before = current.current;
+      const sample = await api("/api/examples/" + id);
+      if (current.current !== before) return;
+      replace(sample);
       setZoom(1);
       setPage("editor");
     });
   }
   async function useMyData(id: string) {
+    const before = current.current;
+    if (before.recipeId === id) return setPage("editor");
     await task(tx("正在准备数据"), async () => {
-      const n = clone(current.current);
-      n.recipeId = id;
-      for (const key of ["xMin", "xMax", "yMin", "yMax"]) n.params[key] = null;
-      const info = await api("/api/inspect", n);
-      n.mapping = info.mapping;
-      edit((p) => Object.assign(p, n), "chart");
-      setPage("data");
+      const target = catalog.find((r) => r.id === id);
+      const compatible = compatibleFields(recipe, target);
+      const [defaults, info] = await Promise.all([
+        api("/api/examples/" + id + "?params=1"),
+        compatible
+          ? { mapping: before.mapping }
+          : api("/api/inspect?compact=1", {
+              ...before,
+              originalData: undefined,
+              recipeId: id,
+              mapping: {},
+            }),
+      ]);
+      if (current.current !== before) return;
+      edit(
+        (p) => changeTemplate(p, recipe, target, defaults, info.mapping),
+        "chart:" + id,
+      );
+      setZoom(1);
+      setPage(compatible && page !== "data" ? "editor" : "data");
     });
   }
-  async function applyImport(res: any, file: File) {
+  async function applyImport(
+    res: any,
+    file: File,
+    template: string,
+    context: string,
+    active: () => boolean,
+  ) {
     const previous = current.current;
-    const p = clone(current.current);
-    p.data = res.data;
-    p.originalData = clone(res.data);
-    if (p.data.source) delete p.data.source.base64;
+    const p = editProject(previous, () => {});
+    p.data = {
+      ...res.data,
+      source: res.data.source && { ...res.data.source, base64: undefined },
+    };
+    p.originalData = res.data;
     p.transforms = [];
-    p.name = file.name.replace(/\.[^.]+$/, "");
+    p.name =
+      file.name.replace(/\.[^.]+$/, "").slice(0, 150) || tx("未命名项目");
     p.labels = { title: "", x: "", y: "", note: "" };
     for (const key of ["xMin", "xMax", "yMin", "yMax"]) p.params[key] = null;
-    p.context = "";
+    p.context = context;
+    if (template) {
+      p.recipeId = template;
+      p.params = await api("/api/examples/" + template + "?params=1");
+      p.colors = {};
+      p.groupOrder = [];
+      p.paletteId = null;
+    }
     p.mapping = {};
     p.id = null;
     p.revision = 0;
-    const info = await api("/api/inspect", p);
+    const info = await api("/api/inspect?compact=1", {
+      ...p,
+      originalData: undefined,
+    });
+    if (!active()) return;
     if (current.current !== previous)
       throw new Error(tx("当前项目已变化，请重新确认导入"));
     p.mapping = info.mapping;
+    syncSignificance(p);
     // A newly imported dataset starts a fresh color history, keeping identities
     // that really occur in both datasets and the chosen palette for new groups.
     const importedGroups = reconcileColors({
@@ -578,8 +684,9 @@ function App() {
     );
     const previousPanelTarget = panelTarget;
     replace(p);
-    setPanelTarget(previousPanelTarget);
-    setInspection(info);
+    if (!template) setPanelTarget(previousPanelTarget);
+    if (template) setTab("style");
+    setZoom(1);
     setPage("data");
     setModal("");
   }
@@ -590,9 +697,7 @@ function App() {
       const p = await api("/api/projects", before);
       if (opened !== generation.current) return;
       const edited = current.current !== before;
-      const next = edited
-        ? { ...current.current, id: p.id, revision: p.revision }
-        : p;
+      const next = { ...current.current, id: p.id, revision: p.revision };
       current.current = next;
       setProject(next);
       setSaveState(
@@ -625,7 +730,7 @@ function App() {
   }
   async function exportFigure() {
     await task(tx("正在导出 ") + format.toUpperCase(), async () => {
-      const snapshot = clone(current.current),
+      const snapshot = { ...current.current, originalData: undefined },
         job = await render(snapshot, format);
       const r = await fetch(job.url + "?download=1");
       if (!r.ok) throw new Error(tx("下载失败"));
@@ -643,16 +748,23 @@ function App() {
   }
   async function changeData(action: any) {
     await task(tx("正在整理数据"), async () => {
+      const before = current.current;
       const result = await api("/api/transform", {
         project: current.current,
         action,
       });
+      if (before !== current.current) return;
       edit((p) => Object.assign(p, result), "transform");
     });
   }
   async function suggest() {
     await task(tx("正在检查数据"), async () => {
-      setRecs(await api("/api/recommend", current.current));
+      setRecs(
+        await api("/api/recommend", {
+          ...current.current,
+          originalData: undefined,
+        }),
+      );
       setModal("recommend");
     });
   }
@@ -838,6 +950,7 @@ function App() {
                 onChange={(e) =>
                   edit((p) => {
                     p.mapping[r.id] = e.target.value;
+                    if (r.id === "p") syncSignificance(p);
                   }, "mapping:" + r.id)
                 }
               >
@@ -867,14 +980,7 @@ function App() {
                 project.params.widthMm / project.params.heightMm,
             } as React.CSSProperties
           }
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault();
-              setZoom((z) =>
-                Math.max(0.25, Math.min(3, z + (e.deltaY < 0 ? 0.1 : -0.1))),
-              );
-            }
-          }}
+          ref={compact ? undefined : paper}
         >
           {preview ? (
             <LiveFigure
@@ -977,7 +1083,6 @@ function App() {
     );
   const active = activeParams(project.recipeId),
     groups = project.groupOrder;
-  const families = ["全部", ...new Set(catalog.map((r) => r.family))];
   return (
     <div className={"studio-app page-" + page}>
       <input
@@ -1070,6 +1175,9 @@ function App() {
                 className={"connection-dot " + (!connected ? "offline" : "")}
               />
               <span>{connected ? tx("本地运行") : tx("本地服务已断开")}</span>
+              {(page === "editor" || page === "data") && connected && (
+                <span className="draft-state">· {tx(saveState)}</span>
+              )}
             </div>
           </div>
           <div className="project-actions">
@@ -1192,7 +1300,7 @@ function App() {
                 <button
                   className="small-link"
                   onClick={() => {
-                    setSelected(project.recipeId);
+                    clearLibraryFilters();
                     setPage("library");
                   }}
                 >
@@ -1764,7 +1872,9 @@ function App() {
                 setMessage(tx("无法保存推荐设置"));
               }
             }}
-            onOpen={useExample}
+            onOpen={project.data.synthetic ? useExample : useMyData}
+            data={project.data}
+            onImport={() => setModal("import")}
             onLibrary={() => setPage("library")}
             locale={locale}
             busy={busy}
@@ -1792,8 +1902,7 @@ function App() {
           <StudioLibrary
             catalog={catalog}
             visibleRecipes={visibleRecipes}
-            selected={selected}
-            setSelected={setSelected}
+            data={project.data}
             query={query}
             setQuery={setQuery}
             family={family}
@@ -1808,7 +1917,6 @@ function App() {
             useExample={useExample}
             useMyData={useMyData}
             busy={busy}
-            back={() => setPage("editor")}
             downloadExample={(id: string, name: string = id) =>
               task(tx("正在下载示例"), async () =>
                 download(
@@ -1824,6 +1932,15 @@ function App() {
             <div className="page-title">
               <div>
                 <h1>{tx("数据与字段对应")}</h1>
+                <button
+                  className="small-link"
+                  onClick={() => {
+                    clearLibraryFilters();
+                    setPage("library");
+                  }}
+                >
+                  {recipe?.name} · {tx("更换")} <ChevronRight size={14} />
+                </button>
               </div>
               <button
                 className="primary"
@@ -2011,9 +2128,11 @@ function App() {
                   }
                 >
                   <strong>
-                    {inspection?.check.ok
-                      ? tx("数据已就绪")
-                      : tx("请检查以下项目")}
+                    {!inspection
+                      ? tx("正在检查数据")
+                      : inspection.check.ok
+                        ? tx("数据已就绪")
+                        : tx("请检查以下项目")}
                   </strong>
                   {inspection?.check.issues.map((s: string) => (
                     <p key={s}>{tx(s)}</p>
@@ -2114,7 +2233,11 @@ function App() {
                 />
               )}
               {modal === "import" && (
-                <DataImport recipe={recipe} onImported={applyImport} />
+                <DataImport
+                  recipe={recipe}
+                  catalog={page === "home" ? catalog : null}
+                  onImported={applyImport}
+                />
               )}
               {modal === "export" && (
                 <div className="export-layout">
@@ -2219,6 +2342,26 @@ function App() {
                     <Upload size={16} />
                     {tx("打开本地项目文件")}
                   </button>
+                  {lastUserProject.current && (
+                    <button
+                      className="list-row"
+                      onClick={() => {
+                        const saved = lastUserProject.current;
+                        lastUserProject.current = null;
+                        replace(saved);
+                        setModal("");
+                        setPage("editor");
+                      }}
+                    >
+                      <Undo2 size={19} />
+                      <span>
+                        <strong>{tx("恢复上一个工作区")}</strong>
+                        <small>
+                          {lastUserProject.current.name} · {tx("仅限当前窗口")}
+                        </small>
+                      </span>
+                    </button>
+                  )}
                   {entries.length === 0 ? (
                     <p className="empty-state">
                       {tx("还没有保存的项目。调整好图形后，点击“保存项目”。")}
@@ -2372,7 +2515,7 @@ function App() {
               )}
               {modal === "recommend" && (
                 <>
-                  <p className="helper">{recs?.notice}</p>
+                  <p className="helper">{tx(recs?.notice)}</p>
                   {recs?.results.map((r: any) => (
                     <button
                       className="recommend-row"

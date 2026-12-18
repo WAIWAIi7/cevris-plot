@@ -29,6 +29,20 @@
   padding: 0;
   cursor: pointer;
 }
+.studio-app .toast {
+  left: auto;
+  transform: none;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  .studio-app .toast {
+    left: 14px;
+    right: 14px;
+  }
+  .draft-state {
+    display: none;
+  }
+}
 .app-name > span {
   font-size: 9px;
   letter-spacing: 2px;
@@ -177,15 +191,49 @@
 }
 .atlas-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   margin-bottom: 27px;
 }
 .atlas-tools .searchbox {
-  width: 340px;
-  flex-shrink: 1;
+  flex: 1 1 220px;
+  min-width: 0;
   background: #f1f6f9;
   min-height: 41px;
+}
+.atlas-tools .atlas-shape {
+  width: auto;
+  max-width: 100%;
+  min-height: 41px;
+  font-size: 12px;
+  background: #f1f6f9;
+}
+.atlas-dataset {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin: -10px 0 22px;
+  border-left: 3px solid #447895;
+  background: #f1f6fa;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.atlas-dataset strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.atlas-dataset > span {
+  color: #4a6479;
+  white-space: nowrap;
+}
+.atlas-dataset .atlas-scopes {
+  margin-left: auto;
+}
+.home-heading p {
+  overflow-wrap: anywhere;
 }
 .atlas-tools .searchbox input {
   font-size: 12px;
@@ -514,6 +562,17 @@
   }
 }
 @media (max-width: 767px) {
+  .atlas-dataset {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .atlas-dataset .atlas-scopes {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .atlas-tools .atlas-shape {
+    flex: 1;
+  }
   .atlas-layout {
     display: block;
   }

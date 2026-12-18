@@ -42,6 +42,12 @@ test(
         Authorization: "Bearer " + session.token,
         "Content-Type": "application/json",
       };
+    assert.match(session.instance, /^[a-f0-9]{64}$/);
+    assert.equal(
+      session.version,
+      JSON.parse(await fs.readFile(path.join(ROOT, "package.json"), "utf8"))
+        .version,
+    );
     const request = async (route, data) => {
       const r = await fetch(base + route, {
         method: data ? "POST" : "GET",
@@ -64,13 +70,25 @@ test(
     let p = exampleProject("bar");
     const imported = await request("/api/import", {
       name: "根长.csv",
+      suggest: true,
       base64: Buffer.from(
         "处理,根长\n对照,43.7\n对照,51.2\n盐,31.6\n盐,34.8",
       ).toString("base64"),
     });
+    assert(imported.suggestions.some((r) => r.id === "strip"));
+    assert.deepEqual(await request("/api/examples/bar?params=1"), p.params);
     p.data = imported.data;
     p.originalData = structuredClone(p.data);
     const inspect = await request("/api/inspect", p);
+    const compact = await request("/api/inspect?compact=1", {
+      ...p,
+      originalData: undefined,
+    });
+    assert.deepEqual(compact, {
+      profile: inspect.profile,
+      check: inspect.check,
+      mapping: inspect.mapping,
+    });
     p.mapping = inspect.mapping;
     assert.equal((await request("/api/inspect", p)).check.ok, true);
     assert.equal(

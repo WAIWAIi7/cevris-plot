@@ -19,7 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: node --test tests/import.test.mjs tests/data.test.mjs tests/client.test.mjs tests/installer.test.mjs tests/archive.test.mjs tests/host-registration.test.mjs
+      - run: node --test tests/import.test.mjs tests/data.test.mjs tests/data-integrity.test.mjs tests/editor-state.test.mjs tests/client.test.mjs tests/installer.test.mjs tests/download-recovery.test.mjs tests/archive.test.mjs tests/host-registration.test.mjs
       - run: npm run check:release
       - run: node scripts/package.mjs --source
       - run: npm audit --omit=dev --audit-level=high

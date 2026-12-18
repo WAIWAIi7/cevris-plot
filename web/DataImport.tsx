@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api, readBase64, download } from "./api";
 import { tx, currentLocale } from "./i18n";
+import { chartNumber } from "../shared/home.mjs";
 import {
   DATA_FILE,
   fileProblem,
@@ -133,14 +134,26 @@ export function InputGuide({
 }
 export function DataImport({
   recipe,
+  catalog,
   onImported,
 }: {
   recipe: any;
-  onImported: (result: any, file: File) => Promise<void>;
+  catalog?: any[];
+  onImported: (
+    result: any,
+    file: File,
+    template: string,
+    context: string,
+    active: () => boolean,
+  ) => Promise<void>;
 }) {
   const input = useRef<HTMLInputElement>(null),
     generation = useRef(0);
   const [file, setFile] = useState<File | null>(null),
+    [paste, setPaste] = useState(false),
+    [cells, setCells] = useState(""),
+    [choice, setChoice] = useState(""),
+    [context, setContext] = useState(""),
     [encoded, setEncoded] = useState(""),
     [encoding, setEncoding] = useState("utf-8"),
     [sheets, setSheets] = useState<string[]>([]),
@@ -149,6 +162,17 @@ export function DataImport({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [drag, setDrag] = useState(false);
+  function resetSelection() {
+    generation.current++;
+    setFile(null);
+    setEncoded("");
+    setError("");
+    setSheets([]);
+    setSheet("");
+    setResult(null);
+    setDrag(false);
+    setBusy(false);
+  }
   useEffect(
     () => () => {
       generation.current++;
@@ -189,8 +213,16 @@ export function DataImport({
         chosen = book.defaultSheet;
         setSheet(chosen || "");
       }
-      const parsed = await api("/api/import", { ...payload, sheet: chosen });
-      if (revision === generation.current) setResult(parsed);
+      const parsed = await api("/api/import", {
+        ...payload,
+        sheet: chosen,
+        suggest: !!catalog,
+        context,
+      });
+      if (revision === generation.current) {
+        setResult(parsed);
+        setChoice(parsed.suggestions?.[0]?.id || "");
+      }
     } catch (e: any) {
       if (revision === generation.current) setError(e.message);
     } finally {
@@ -198,11 +230,18 @@ export function DataImport({
     }
   }
   async function confirm() {
-    if (!result || !file) return;
+    if (!result || !file || busy) return;
     setBusy(true);
     setError("");
     try {
-      await onImported(result, file);
+      const revision = generation.current;
+      await onImported(
+        result,
+        file,
+        choice,
+        context,
+        () => revision === generation.current,
+      );
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -211,42 +250,179 @@ export function DataImport({
   }
   return (
     <div className="import-layout">
-      <InputGuide recipe={recipe} />
+      {catalog ? (
+        <section className="import-suggestions">
+          <h3>{tx("根据当前数据选图")}</h3>
+          <label htmlFor="study-context">{tx("实验背景（可选）")}</label>
+          <textarea
+            id="study-context"
+            maxLength={5000}
+            value={context}
+            disabled={busy}
+            placeholder={tx(
+              "例如，同一批水稻幼苗处理前后的根长，按样本编号配对。",
+            )}
+            onChange={(e) => setContext(e.target.value)}
+          />
+          {result ? (
+            <>
+              <button
+                className="small-link"
+                disabled={busy}
+                onClick={() => {
+                  if (file)
+                    read(file, paste ? "utf-8" : encoding, sheet || undefined);
+                }}
+              >
+                {tx("更新建议")}
+              </button>
+              <div className="suggestion-list">
+                {result.suggestions?.map((suggestion: any) => (
+                  <button
+                    key={suggestion.id}
+                    className="recommend-row"
+                    aria-pressed={choice === suggestion.id}
+                    onClick={() => setChoice(suggestion.id)}
+                  >
+                    <img alt="" src={"/thumbnails/" + suggestion.id + ".svg"} />
+                    <span>
+                      <strong>
+                        {chartNumber(suggestion.id)} ·{" "}
+                        {catalog.find((r) => r.id === suggestion.id)?.name}
+                      </strong>
+                      <p>{tx(suggestion.reason)}</p>
+                    </span>
+                    {choice === suggestion.id && <Check size={18} />}
+                  </button>
+                ))}
+              </div>
+              <label htmlFor="import-chart">{tx("图表模板")}</label>
+              <select
+                id="import-chart"
+                value={choice}
+                onChange={(e) => setChoice(e.target.value)}
+              >
+                {[...catalog]
+                  .sort((a, b) =>
+                    chartNumber(a.id).localeCompare(chartNumber(b.id)),
+                  )
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {chartNumber(r.id)} · {r.name}
+                    </option>
+                  ))}
+              </select>
+            </>
+          ) : (
+            <p className="helper">
+              {tx(
+                "导入后将根据列名、数据类型和实验背景在本机推荐图表。你也可以自行选择模板。",
+              )}
+            </p>
+          )}
+        </section>
+      ) : (
+        <InputGuide recipe={recipe} />
+      )}
       <section className="import-picker">
-        <input
-          ref={input}
-          type="file"
-          accept={DATA_FILE.accept}
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) read(f);
-            e.target.value = "";
-          }}
-        />
-        <button
-          className={"file-drop " + (drag ? "dragging" : "")}
-          onClick={() => input.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDrag(true);
-          }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDrag(false);
-            const f = e.dataTransfer.files;
-            if (f.length !== 1) {
-              setError(tx("每次请选择一个数据文件"));
-              return;
-            }
-            read(f[0]);
-          }}
+        <div
+          className="atlas-scopes import-mode"
+          role="group"
+          aria-label={tx("更换数据源")}
         >
-          {file ? <FileSpreadsheet size={28} /> : <Upload size={28} />}
-          <strong>{file ? file.name : tx("选择或拖入数据文件")}</strong>
-          <span>{file ? tx("点击更换文件") : "CSV · TSV · TXT · XLSX"}</span>
-        </button>
+          {[false, true].map((mode) => (
+            <button
+              key={String(mode)}
+              disabled={busy}
+              className={paste === mode ? "active" : ""}
+              aria-pressed={paste === mode}
+              onClick={() => {
+                if (mode !== paste) {
+                  resetSelection();
+                  setPaste(mode);
+                }
+              }}
+            >
+              {tx(mode ? "粘贴表格" : "文件导入")}
+            </button>
+          ))}
+        </div>
+        {paste ? (
+          <div className="paste-table">
+            <label htmlFor="paste-cells">
+              {tx("从 Excel 或 WPS 复制表格，首行包含列名。也可粘贴 CSV。")}
+            </label>
+            <textarea
+              id="paste-cells"
+              autoFocus
+              disabled={busy}
+              spellCheck={false}
+              placeholder={"Group\tValue\nControl\t8.42\nTreatment\t6.78"}
+              value={cells}
+              onChange={(e) => {
+                resetSelection();
+                setCells(e.target.value);
+              }}
+            />
+            <button
+              className="secondary wide"
+              disabled={busy || !cells.trim() || !!result}
+              onClick={() =>
+                read(
+                  new File([cells], tx("粘贴的表格") + ".txt", {
+                    type: "text/plain",
+                  }),
+                  "utf-8",
+                  undefined,
+                  "",
+                )
+              }
+            >
+              {tx("预览表格")}
+            </button>
+          </div>
+        ) : (
+          <>
+            <input
+              ref={input}
+              type="file"
+              accept={DATA_FILE.accept}
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) read(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              disabled={busy}
+              className={"file-drop " + (drag ? "dragging" : "")}
+              onClick={() => input.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDrag(true);
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDrag(false);
+                if (busy) return;
+                const f = e.dataTransfer.files;
+                if (f.length !== 1) {
+                  setError(tx("每次请选择一个数据文件"));
+                  return;
+                }
+                read(f[0]);
+              }}
+            >
+              {file ? <FileSpreadsheet size={28} /> : <Upload size={28} />}
+              <strong>{file ? file.name : tx("选择或拖入数据文件")}</strong>
+              <span>
+                {file ? tx("点击更换文件") : "CSV · TSV · TXT · XLSX"}
+              </span>
+            </button>
+          </>
+        )}
         <p className="file-limits">{tx("最大10MB · 30,000行 · 100列")}</p>
         {sheets.length > 0 && (
           <label className="control">
@@ -268,7 +444,7 @@ export function DataImport({
             </select>
           </label>
         )}
-        {(!file || dataFileType(file.name) !== "xlsx") && (
+        {!paste && (!file || dataFileType(file.name) !== "xlsx") && (
           <label className="control">
             {tx("文本编码")}
             <select
@@ -304,13 +480,27 @@ export function DataImport({
               {result.data.rows.length} {tx("行数据")} ·{" "}
               {result.data.columns.length} {tx("列")}
             </span>
-            <div className="import-column-list">
-              {result.data.columns.slice(0, 8).map((c: string) => (
-                <span key={c}>{c}</span>
-              ))}
-              {result.data.columns.length > 8 && (
-                <span>+{result.data.columns.length - 8}</span>
-              )}
+            <div className="import-sample" tabIndex={0}>
+              <table aria-label={tx("预览表格")}>
+                <thead>
+                  <tr>
+                    {result.data.columns.map((c: string) => (
+                      <th key={c} scope="col">
+                        {c}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.data.rows.slice(0, 3).map((row: any, i: number) => (
+                    <tr key={i}>
+                      {result.data.columns.map((c: string) => (
+                        <td key={c}>{row[c] == null ? "—" : String(row[c])}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
@@ -330,14 +520,25 @@ export function DataImport({
             </li>
           </ul>
         </details>
+        {!catalog && (
+          <button
+            className="primary wide"
+            disabled={busy || !result || !!error}
+            onClick={confirm}
+          >
+            {tx("导入并对应数据列")}
+          </button>
+        )}
+      </section>
+      {catalog && (
         <button
-          className="primary wide"
-          disabled={busy || !result || !!error}
+          className="primary wide import-confirm"
+          disabled={busy || !result || !!error || !choice}
           onClick={confirm}
         >
           {tx("导入并对应数据列")}
         </button>
-      </section>
+      )}
     </div>
   );
 }
