@@ -1,5 +1,7 @@
 # Cevris Plot 0.9.0 — Start from a table
 
+2026-12-18 · [开发者日志与验收记录](docs/RELEASE_CHECKS_090.md) · [Release downloads](https://github.com/WAIWAIi7/cevris-plot/releases/tag/v0.9.0) · [Release CI](https://github.com/WAIWAIi7/cevris-plot/actions/runs/50313043840)
+
 - Import or paste a table on the home page. Preview actual rows, add study context and choose from offline suggestions or all 105 templates.
 - Keep measurements when switching charts, retain compatible field selections, undo changes and recover the previous imported workspace during the current page session.
 - Fix automatic mappings on 16 template round trips, formula results in Excel and duplicate numeric coordinates. Volcano plots prefer adjusted P values. Manhattan plots prefer raw P values.
@@ -7,6 +9,12 @@
 - Recover pinned GitHub downloads through the official asset API. Reuse complete local Node installations when an agent supplies a bare executable. The launcher checks version and installation identity before reusing a server.
 - Preserve Chinese paths when an agent supplies a Unix locale to Windows R. Report long installation steps every 30 seconds and bound npm network retries.
 - Windows x64 preview. Use a separate installation folder and migrate saved projects explicitly. Doubao client import and store approval remain unverified.
+
+### Post-release verification
+
+All 113 local tests passed. All 105 templates rendered in R and all 105 standalone R scripts ran independently. The three GitHub checks passed on the tagged commit. All seven public downloads matched the local files. A fresh installation using the published CMD and an existing Node and R environment passed SVG, PDF, PNG and TIFF checks.
+
+One installation encountered an npm idle timeout. Running the installer again in the same folder reused the cache and completed successfully. See the [installation guide](docs/INSTALLATION.md) for offline preparation and log locations.
 
 # Cevris Plot 0.8.2 — bootstrap environment forwarding
 

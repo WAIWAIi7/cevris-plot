@@ -6,7 +6,7 @@ An R-first scientific figure editor and agent Skill. Choose a chart, import data
 
 ![Cevris Plot home](docs/images/home.png)
 
-Version 0.9.0 is a preview release validated on Windows x64. See the [release notes](RELEASE_NOTES.md).
+Version 0.9.0 is a preview release validated on Windows x64. See the [release notes](RELEASE_NOTES.md) and [developer log with test results in Chinese](docs/RELEASE_CHECKS_090.md).
 
 DeepSeek Harness has a double-click `install-dsh-skill.cmd` registration entrypoint. The release also includes a dedicated `cevris-plot-doubao.zip` resource bundle for Doubao Desktop work tasks; client loading and store approval require separate validation. See [host integration](docs/AGENT_HOSTS.md).
 

@@ -10,7 +10,7 @@
 
 当前为 0.9.0 预览版，已验证平台为 Windows x64。详见 [发布说明](RELEASE_NOTES.md)。
 
-[查看 0.8.x 安装修复验收](docs/RELEASE_CHECKS_080.md)
+[开发者日志与 0.9.0 验收](docs/RELEASE_CHECKS_090.md) · [0.8.x 安装修复验收](docs/RELEASE_CHECKS_080.md)
 
 DeepSeek Harness 可双击 `install-dsh-skill.cmd` 注册。豆包官方电脑版使用专用 [技能资源包](https://github.com/WAIWAIi7/cevris-plot/releases/download/v0.9.0/cevris-plot-doubao.zip)。详见 [接入说明与验收边界](docs/AGENT_HOSTS.md)。
 
