@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { CATALOG } from "../shared/catalog.mjs";
 import { exampleProject } from "../shared/examples.mjs";
 import { exportR } from "../server/r-export.mjs";
-import { ROOT, RSCRIPT } from "../server/runtime.mjs";
+import { ROOT, RSCRIPT, rEnvironment } from "../server/runtime.mjs";
 const output = path.join(ROOT, "verification", "standalone-r");
 await fs.mkdir(output, { recursive: true });
 const results = [];
@@ -22,7 +22,7 @@ async function worker() {
       await fs.writeFile(script, exportR(project));
       await promisify(execFile)(RSCRIPT, ["--vanilla", script], {
         cwd: dir, windowsHide: true, timeout: 90000, maxBuffer: 2 * 1024 * 1024,
-        env: { ...process.env, R_LIBS_USER: path.join(ROOT, ".runtime", "library") },
+        env: rEnvironment(),
       });
       const meta = JSON.parse(await fs.readFile(path.join(dir, "figure.svg.json"), "utf8"));
       const svg = await fs.readFile(path.join(dir, "figure.svg"), "utf8");

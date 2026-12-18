@@ -5,6 +5,7 @@
 - Fix automatic mappings on 16 template round trips, formula results in Excel and duplicate numeric coordinates. Volcano plots prefer adjusted P values. Manhattan plots prefer raw P values.
 - Keep single and composite previews in bounded memory. Remove temporary R inputs after rendering, verify cached exports before reuse and preserve attachments for reproduction bundles. Existing files remain in place.
 - Recover pinned GitHub downloads through the official asset API. Reuse complete local Node installations when an agent supplies a bare executable. The launcher checks version and installation identity before reusing a server.
+- Preserve Chinese paths when an agent supplies a Unix locale to Windows R. Report long installation steps every 30 seconds and bound npm network retries.
 - Windows x64 preview. Use a separate installation folder and migrate saved projects explicitly. Doubao client import and store approval remain unverified.
 
 # Cevris Plot 0.8.2 — bootstrap environment forwarding

@@ -6,7 +6,8 @@ import path from "node:path";
 import { exampleProject } from "../shared/examples.mjs";
 import { addPanel, emptyComposition } from "../shared/composition.mjs";
 
-const root = await fs.mkdtemp(path.join(os.tmpdir(), "cevris-render-"));
+const root = await fs.mkdtemp(path.join(os.tmpdir(), "cevris-模拟数据 render-"));
+if (process.platform === "win32") process.env.LC_CTYPE = "C.UTF-8";
 const renders = path.join(root, "renders");
 process.env.FIGURE_DATA_DIR = root;
 const { renderProject, closeRWorkers, hash, drawingInput, RENDERER_SOURCE } = await import("../server/runtime.mjs");
@@ -16,6 +17,13 @@ test.after(async () => {
   await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
 });
 const preview = (project) => renderProject(project, "svg", { preview: true });
+
+test("Windows R diagnostics accept Unicode paths without changing the host locale", {skip: process.platform !== "win32"}, async () => {
+  const { diagnostics } = await import("../server/runtime.mjs");
+  const status = await diagnostics();
+  assert.equal(status.ready, true, status.error);
+  assert.equal(process.env.LC_CTYPE, "C.UTF-8");
+});
 
 test("each R source version has one snapshot and damaged copies are restored before reuse", async () => {
   const engines = path.join(root, "engines");

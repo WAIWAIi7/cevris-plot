@@ -85,16 +85,22 @@ export async function writeJSON(file, value) {
 export async function readJSON(file) {
   return JSON.parse(await fs.readFile(file, "utf8"));
 }
+// Windows R cannot use the Unix LC_CTYPE=C.UTF-8 injected by some agent hosts.
+// Normalize only the child process so Unicode project and output paths survive.
+export function rEnvironment() {
+  const env = { ...process.env, R_LIBS_USER: R_LIBRARIES };
+  if (process.platform === "win32") {
+    for (const key of Object.keys(env)) {
+      if (/^(LC_ALL|LC_CTYPE|LANG)$/i.test(key)) delete env[key];
+    }
+  }
+  return env;
+}
 const rPool = createRPool({
   executable: RSCRIPT,
   script: rendererSnapshot,
   cwd: ROOT,
-  env: {
-    ...process.env,
-    LC_ALL: "",
-    LANG: "",
-    R_LIBS_USER: R_LIBRARIES,
-  },
+  env: rEnvironment(),
 });
 export const closeRWorkers = () => rPool.close();
 export const prewarmRWorkers = () =>
@@ -105,12 +111,7 @@ export function runR(args, timeout = 90000) {
     const child = spawn(RSCRIPT, ["--vanilla", rendererSnapshot, ...args], {
       cwd: ROOT,
       windowsHide: true,
-      env: {
-        ...process.env,
-        LC_ALL: "",
-        LANG: "",
-        R_LIBS_USER: R_LIBRARIES,
-      },
+      env: rEnvironment(),
     });
     let stdout = "",
       stderr = "",

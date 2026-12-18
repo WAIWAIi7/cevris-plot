@@ -23,6 +23,7 @@ $transcribing = $false
 $lock = $null
 $oldLocation = Get-Location
 $oldTemp = $env:TEMP; $oldTmp = $env:TMP
+$oldAll = $env:LC_ALL; $oldLang = $env:LANG; $oldCtype = $env:LC_CTYPE
 try {
     Start-Transcript -LiteralPath $LogPath -Append | Out-Null
     $transcribing = $true
@@ -34,7 +35,8 @@ try {
     $tempRoot = Join-Path $runtimeRoot 'tmp'
     New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
     $env:TEMP = $tempRoot; $env:TMP = $tempRoot
-    $env:LC_ALL = ''; $env:LANG = ''
+    # Agent hosts may inject Unix C.UTF-8. R for Windows then misreads non-ASCII paths.
+    $env:LC_ALL = ''; $env:LANG = ''; $env:LC_CTYPE = ''
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'runtime-manifest.json') -Raw | ConvertFrom-Json
     $configPath = Join-Path $runtimeRoot 'runtime.json'
     $config = if (Test-Path -LiteralPath $configPath) { Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json } else { $null }
@@ -121,7 +123,12 @@ try {
         $npmCli = Join-Path (Split-Path $nodeExe -Parent) 'node_modules/npm/bin/npm-cli.js'
         if (!(Test-Path -LiteralPath $npmCli)) { throw 'Selected Node lacks npm. Supply -NodeArchive or a complete Node 24 installation.' }
         Write-Install 'Installing locked dependencies with lifecycle scripts disabled.'
-        $npmArgs = @($npmCli,'ci','--ignore-scripts','--no-audit','--no-fund','--cache',(Join-Path $cache 'npm'))
+        $npmArgs = @($npmCli,'ci','--ignore-scripts','--no-audit','--no-fund','--no-update-notifier','--cache',(Join-Path $cache 'npm'))
+        # Limit slow connections without changing npm settings outside this install.
+        foreach ($setting in @('fetch-timeout=60000','fetch-retries=4','fetch-retry-mintimeout=2500','fetch-retry-maxtimeout=10000')) {
+            $key = 'npm_config_' + ($setting.Split('=')[0].Replace('-','_'))
+            if (![Environment]::GetEnvironmentVariable($key)) { $npmArgs += '--' + $setting }
+        }
         if (!$needsBuild) { $npmArgs += '--omit=dev' }
         if ($Offline) { $npmArgs += '--offline' }
         if ((Invoke-InstallTool $nodeExe $npmArgs 900) -ne 0) { throw 'Dependency installation failed. Existing downloaded runtimes are retained; inspect install.log.' }
@@ -168,6 +175,7 @@ try {
     throw
 } finally {
     $env:TEMP = $oldTemp; $env:TMP = $oldTmp
+    $env:LC_ALL = $oldAll; $env:LANG = $oldLang; $env:LC_CTYPE = $oldCtype
     Set-Location -LiteralPath $oldLocation
     if ($lock) { $lock.Dispose() }
     if ($transcribing) { Stop-Transcript | Out-Null }

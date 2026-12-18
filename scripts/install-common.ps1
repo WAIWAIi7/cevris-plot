@@ -31,7 +31,13 @@ function Invoke-InstallTool([string]$File, [string[]]$Arguments, [int]$TimeoutSe
         if (!$process.Start()) { throw ('Cannot start ' + $File) }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (!$process.WaitForExit($TimeoutSeconds * 1000)) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $budgetMs = $TimeoutSeconds * 1000
+        while (!$process.WaitForExit([int][Math]::Min(30000L, [Math]::Max(1L, $budgetMs - $clock.ElapsedMilliseconds)))) {
+            if ($clock.ElapsedMilliseconds -lt $budgetMs) {
+                Write-Install ('Still running ' + [IO.Path]::GetFileName($File) + ' (' + [int]$clock.Elapsed.TotalSeconds + 's / ' + $TimeoutSeconds + 's).')
+                continue
+            }
             # Only our child tree; never terminate another application.
             & taskkill.exe /PID $process.Id /T /F | Out-Null
             throw ('Command timed out after ' + $TimeoutSeconds + ' seconds: ' + [IO.Path]::GetFileName($File))
